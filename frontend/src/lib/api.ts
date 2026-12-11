@@ -1,4 +1,4 @@
-import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, PromptEditApiModel, toPromptEditModel } from "./processing";
+import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, PromptEditApiModel, UpscaleEngine, toPromptEditModel } from "./processing";
 import { getStoredRefreshToken, updateAuthTokens } from "./tokenManager";
 
 const DEFAULT_API_BASE_URL =
@@ -827,7 +827,7 @@ export interface ProcessingRequestPayload {
   width?: number;
   height?: number;
   numImages?: number;
-  upscaleEngine?: "meitu_v2" | "runninghub_vr2" | "runninghub_4k_ultra";
+  upscaleEngine?: UpscaleEngine;
   expandRatio?: string;
   expandTop?: number;
   expandBottom?: number;
@@ -2355,7 +2355,7 @@ export interface BatchProcessingRequestPayload {
   width?: number;
   height?: number;
   numImages?: number;
-  upscaleEngine?: "meitu_v2" | "runninghub_vr2" | "runninghub_4k_ultra";
+  upscaleEngine?: UpscaleEngine;
   expandRatio?: string;
   expandTop?: string;
   expandBottom?: string;

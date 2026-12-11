@@ -39,6 +39,7 @@ class Settings(BaseSettings):
             "apyi_gemini": 50,
             "apyi_openai": 50,
             "tuzi_openai": 20,
+            "tuzi_banana": 1,  # Native inline 8K responses are large.
             "seedream": 2,
             "ai302_grok": 20,
             "gpt4o": 50,
@@ -59,9 +60,9 @@ class Settings(BaseSettings):
 
     @field_validator("api_concurrency_limits")
     @classmethod
-    def include_seedream_limit(cls, value: Dict[str, int]) -> Dict[str, int]:
-        # Preserve existing environment overrides while adding the new provider.
-        return {"seedream": 2, **value}
+    def include_provider_limits(cls, value: Dict[str, int]) -> Dict[str, int]:
+        # Supply defaults for providers added after older environment overrides.
+        return {"seedream": 2, "tuzi_banana": 1, **value}
 
     seedream_base_url: str = "https://a6.zifeiyuai.top:2345"
     seedream_api_key: str = ""
@@ -70,7 +71,7 @@ class Settings(BaseSettings):
     seedream_poll_timeout_seconds: float = Field(default=600, gt=0)
 
     # 第三方API配置
-    # tuzi配置已弃用，请使用apiyi配置
+    # Tuzi: native Nano Banana 3 and existing Tuzi routes
     tuzi_api_key: str = ""
     tuzi_base_url: str = "https://api.tu-zi.com"
 

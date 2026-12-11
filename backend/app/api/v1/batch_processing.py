@@ -103,7 +103,7 @@ async def create_batch_task(
             options["embroidery_mode"] = embroidery_mode or "embroidery"
         
         if task_type == "upscale":
-            options["engine"] = upscale_engine or "meitu_v2"
+            options["engine"] = (upscale_engine or "meitu_v2").strip().lower() or "meitu_v2"
             options["scale_factor"] = scale_factor or 2
         
         # 添加分辨率参数

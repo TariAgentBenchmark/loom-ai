@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 
+from app.services.tuzi_banana_options import TUZI_BANANA_MODEL, tuzi_banana_resolution
+
 PROMPT_EDIT_2K_ROUTE = "prompt_edit.model1.2k"
 PROMPT_EDIT_4K_ROUTE = "prompt_edit.model1.4k"
 PROMPT_EDIT_PRO_ROUTE = "prompt_edit.pro.2k"
@@ -117,7 +119,7 @@ def extend_route_catalog(catalog):
     }
     catalog[UPSCALE_ROUTE] = {
         "label": "高清 / 普通高清",
-        "description": "不改变前台引擎选项及其计费；选择后仅替换执行线路，4K超清不受此项影响。",
+        "description": "不改变前台引擎及计费；只替换普通高清，4K和8K超清不受此项影响。",
         "default_provider": "current",
         "providers": {
             "current": option("原配置（保持前台引擎）", "upscale_current"),
@@ -125,6 +127,18 @@ def extend_route_catalog(catalog):
             "meitu_v2": option("美图超清V2", "meitu"),
         },
     }
+
+    for key, label, resolution in [
+        ("prompt_edit.tuzi_banana", "用嘴改图 / 兔子模型", "2K / 4K / 8K"),
+        ("upscale.tuzi_8k", "高清 / 8K超清", "8K"),
+    ]:
+        catalog[key] = {
+            "label": label,
+            "description": f"专用 Tuzi Nano Banana 3（{resolution}），暂无兼容备用线路。",
+            "read_only": True,
+            "default_provider": "tuzi",
+            "providers": {"tuzi": option("Tuzi", "tuzi_banana", TUZI_BANANA_MODEL)},
+        }
 
     # These have no interchangeable, already-integrated second provider.
     for key, label, provider, client, description in [
@@ -224,6 +238,8 @@ def extend_route_catalog(catalog):
 
 def task_route_keys(task_type, options):
     """Only dispatch routes actually consumed by this task, never user-supplied keys."""
+    if tuzi_banana_resolution(task_type, options):
+        return []  # Native Tuzi is fixed by the public mode, not a legacy route.
     if task_type == "prompt_edit":
         mode = str(options.get("model") or "new").strip().lower().replace("-", "_")
         if mode == "seedream_pro":

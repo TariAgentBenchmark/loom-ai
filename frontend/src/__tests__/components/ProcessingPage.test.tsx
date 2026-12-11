@@ -11,7 +11,7 @@ jest.mock("@/lib/api", () => ({
 
 describe("upscale options", () => {
   const renderPage = (
-    upscaleEngine?: "runninghub_vr2" | "runninghub_4k_ultra",
+    upscaleEngine?: "runninghub_vr2" | "runninghub_4k_ultra" | "tuzi_8k",
   ) => {
     const onUpscaleEngineChange = jest.fn();
     render(
@@ -53,6 +53,19 @@ describe("upscale options", () => {
       expect(getServiceCost).toHaveBeenCalledWith(
         "upscale_runninghub_vr2", "test-token", 1,
         expect.objectContaining({ upscaleEngine: "runninghub_vr2" }),
+      );
+    });
+  });
+
+  it("adds a separate Tuzi 8K option and uses its price", async () => {
+    const onChange = renderPage("tuzi_8k");
+    const option = screen.getByRole("button", { name: "8K超清" });
+    expect(option).toHaveClass("border-blue-500");
+    fireEvent.click(option);
+    expect(onChange).toHaveBeenCalledWith("tuzi_8k");
+    await waitFor(() => {
+      expect(getServiceCost).toHaveBeenCalledWith(
+        "upscale_tuzi_8k", "test-token", 1, expect.objectContaining({ upscaleEngine: "tuzi_8k" }),
       );
     });
   });

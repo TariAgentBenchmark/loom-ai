@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, toPromptEditModel, resolvePricingServiceKey } from '../lib/processing';
+import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, UpscaleEngine, toPromptEditModel, resolvePricingServiceKey } from '../lib/processing';
 import {
     createBatchTask,
     BatchProcessingRequestPayload,
@@ -27,7 +27,7 @@ interface BatchProcessingWrapperProps {
     onDenimAspectRatioChange?: (value: string) => void;
     denimImageCount?: number;
     generalImageCount?: number;
-    upscaleEngine?: 'meitu_v2' | 'runninghub_vr2' | 'runninghub_4k_ultra';
+    upscaleEngine?: UpscaleEngine;
     expandRatio?: string;
     expandEdges?: { top: string; bottom: string; left: string; right: string };
     expandPrompt?: string;

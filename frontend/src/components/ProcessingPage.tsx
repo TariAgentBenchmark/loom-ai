@@ -6,6 +6,7 @@ import {
   DEFAULT_UPSCALE_ENGINE,
   ProcessingMethod,
   PromptEditMode,
+  UpscaleEngine,
   getProcessingMethodInfo,
   resolvePricingServiceKey,
 } from "../lib/processing";
@@ -397,8 +398,8 @@ interface ProcessingPageProps {
   onDenimAspectRatioChange?: (value: string) => void;
   generalImageCount?: number;
   onGeneralImageCountChange?: (value: number) => void;
-  upscaleEngine?: "meitu_v2" | "runninghub_vr2" | "runninghub_4k_ultra";
-  onUpscaleEngineChange?: (value: "meitu_v2" | "runninghub_vr2" | "runninghub_4k_ultra") => void;
+  upscaleEngine?: UpscaleEngine;
+  onUpscaleEngineChange?: (value: UpscaleEngine) => void;
   expandRatio?: string;
   onExpandRatioChange?: (value: string) => void;
   expandEdges?: Record<ExpandEdgeKey, string>;
@@ -522,7 +523,7 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
   );
   const comparisonOriginalUrl = comparisonOriginalImage || imagePreview;
   const upscaleOptions: {
-    value: "meitu_v2" | "runninghub_vr2" | "runninghub_4k_ultra";
+    value: UpscaleEngine;
     label: string;
     description: string;
   }[] = [
@@ -535,6 +536,11 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
       value: "runninghub_4k_ultra",
       label: "4K超清",
       description: "超高清4K放大模式，极致细节还原，适合需要大幅面输出的场景。",
+    },
+    {
+      value: "tuzi_8k",
+      label: "8K超清",
+      description: "兔子模型高清重绘图中图案，其他不变。8K 出图可能需要更长时间。",
     },
   ];
   const patternTypeOptions: { value: string; label: string; hint?: string }[] =
@@ -1396,7 +1402,12 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
 
           {method === "prompt_edit" && (
             <div className="mb-4 md:mb-6 space-y-3 md:space-y-4">
-              <PromptEditModelSelector value={promptEditMode} onChange={onPromptEditModeChange} disabled={isProcessing} />
+              <PromptEditModelSelector
+                value={promptEditMode}
+                onChange={onPromptEditModeChange}
+                onInstructionChange={onPromptInstructionChange}
+                disabled={isProcessing}
+              />
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <h4 className="text-sm md:text-base font-semibold text-gray-900">

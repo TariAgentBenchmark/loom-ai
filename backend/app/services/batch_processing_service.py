@@ -14,6 +14,7 @@ from app.services.file_service import FileService
 from app.services.membership_service import MembershipService
 from app.services.processing_service import ProcessingService
 from app.services.task_log_service import TaskLogService
+from app.services.tuzi_banana_options import tuzi_banana_resolution
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,10 @@ class BatchProcessingService:
     def _resolve_batch_concurrency(self, tasks: List[Task]) -> int:
         # Combined T2 launches multiple Haoee MaaS image branches per child task.
         # Keep batch-level concurrency at 1 to avoid temporary 403 bans upstream.
-        if any(self._is_combined_t2_task(task) for task in tasks):
+        if any(
+            self._is_combined_t2_task(task) or tuzi_banana_resolution(task.type, task.options or {})
+            for task in tasks
+        ):
             return 1
         return 3
 
@@ -91,11 +95,18 @@ class BatchProcessingService:
         # 计算总积分需求
         service_key = self.processing_service._resolve_service_key(task_type)
         total_credits = to_decimal(0)
-        
+        tuzi_cost = None
+        if tuzi_banana_resolution(task_type, options):
+            tuzi_cost = await self.membership_service.calculate_service_cost(db, service_key, options=options)
+            if tuzi_cost is None:
+                raise ValueError("兔子模型对应的服务价格未配置，请联系管理员")
+
         for _, _, _image_info, _ in prepared_images_data:
-            credits_needed = await self.membership_service.calculate_service_cost(
-                db, service_key, options=options
-            )
+            credits_needed = tuzi_cost
+            if credits_needed is None:
+                credits_needed = await self.membership_service.calculate_service_cost(
+                    db, service_key, options=options
+                )
             if credits_needed is None:
                 credits_needed = self.processing_service.default_service_costs.get(task_type)
                 if credits_needed is None:
@@ -159,12 +170,14 @@ class BatchProcessingService:
                     purpose="general",
                 )
                 
-                # 计算单个任务积分
-                credits_needed = await self.membership_service.calculate_service_cost(
-                    db, service_key, options=options
-                )
+                # Native Tuzi children use the same quote as the batch total.
+                credits_needed = tuzi_cost
                 if credits_needed is None:
-                    credits_needed = self.processing_service.default_service_costs.get(task_type)
+                    credits_needed = await self.membership_service.calculate_service_cost(
+                        db, service_key, options=options
+                    )
+                    if credits_needed is None:
+                        credits_needed = self.processing_service.default_service_costs.get(task_type)
                 
                 # 构建任务选项，包含基准图URL（如果有）
                 task_options = dict(options or {})

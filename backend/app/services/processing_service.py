@@ -14,6 +14,7 @@ from app.models.batch_task import BatchTask
 from app.models.user import User
 from app.services.ai_client import ai_client
 from app.services.ai_client.image_utils import DENIM_GPT_IMAGE_MODEL
+from app.services.ai_client.tuzi_banana_client import TUZI_BANANA_STATE_KEY
 from app.services.ai_client.seedream_recovery import (
     SEEDREAM_STATE_KEY, SeedreamPendingError, SeedreamRecovery, seedream_recovery,
 )
@@ -36,6 +37,7 @@ from app.services.file_service import FileService
 from app.services.membership_service import MembershipService
 from app.services.service_pricing import resolve_pricing_key
 from app.services.task_log_service import TaskLogService
+from app.services.tuzi_banana_options import TUZI_BANANA_MODEL, tuzi_banana_resolution
 from app.utils.result_filter import filter_result_lists, filter_result_strings
 from app.utils.result_previews import (
     get_result_preview_urls,
@@ -318,7 +320,10 @@ class ProcessingService:
                         provider = SUPPORTED_AI_MODEL_ROUTES[key]["providers"][selected["provider"]]["client"]
                         routed_selection = selected
 
+        banana_resolution = tuzi_banana_resolution(task_type, options)
         downstream: Dict[str, Any] = {"provider": provider}
+        if banana_resolution:
+            downstream.update(provider="tuzi_banana", model=TUZI_BANANA_MODEL, resolution=banana_resolution)
         if engine:
             downstream["engine"] = engine
         if task_type == TaskType.EXTRACT_PATTERN.value and pattern_type == "denim":
@@ -713,6 +718,8 @@ class ProcessingService:
             "Resolved pricing key %s for task type %s", pricing_key_used, task_type
         )
         if credits_needed is None:
+            if tuzi_banana_resolution(task_type, options):
+                raise ValueError("兔子模型对应的服务价格未配置，请联系管理员")
             credits_needed = self.default_service_costs.get(task_type)
             if credits_needed is None:
                 raise Exception("服务价格未配置，请联系管理员")
@@ -829,6 +836,23 @@ class ProcessingService:
 
         return SeedreamRecovery(records=records, save=save)
 
+    def _tuzi_banana_checkpoint(self, db: Session, task: Task, processing_token: str):
+        def save(value):
+            db.refresh(task, with_for_update=True)
+            metadata = dict(task.extra_metadata or {})
+            if (
+                metadata.get("processing_token") != processing_token
+                or task.status != TaskStatus.PROCESSING.value
+                or (value.get("status") == "submitting" and metadata.get(TUZI_BANANA_STATE_KEY))
+            ):
+                db.rollback()
+                raise asyncio.CancelledError("Tuzi task no longer owns the submission")
+            metadata[TUZI_BANANA_STATE_KEY] = value
+            task.extra_metadata = metadata
+            db.commit()
+
+        return save
+
     async def _process_task_async(self, task_id: str):
         """异步处理任务"""
         recovery_token = None
@@ -864,6 +888,16 @@ class ProcessingService:
                     )
                     return
 
+            # Claim native Tuzi work as one queued->processing transaction so
+            # a concurrently scheduled batch runner/watchdog cannot usurp it.
+            is_tuzi_banana = bool(tuzi_banana_resolution(task.type, task.options or {}))
+            if is_tuzi_banana:
+                db.refresh(task, with_for_update=True)
+                if task.status != TaskStatus.QUEUED.value:
+                    db.rollback()
+                    return
+                task.mark_as_started()
+
             # Prevent concurrent duplicate processing runs.
             processing_token = uuid.uuid4().hex
             task_meta = dict(task.extra_metadata or {})
@@ -894,8 +928,9 @@ class ProcessingService:
             db.commit()
 
             # 标记任务开始
-            task.mark_as_started()
-            db.commit()
+            if not is_tuzi_banana:
+                task.mark_as_started()
+                db.commit()
 
             self._log_task_event(
                 db,
@@ -993,6 +1028,12 @@ class ProcessingService:
                 )
 
             try:
+                if is_tuzi_banana:
+                    if secondary_url and not secondary_image_bytes:
+                        raise ValueError("未能读取参考图，未提交兔子模型")
+                    task_options["_tuzi_banana_state"] = (task.extra_metadata or {}).get(TUZI_BANANA_STATE_KEY)
+                    task_options["_tuzi_banana_checkpoint"] = self._tuzi_banana_checkpoint(db, task, processing_token)
+
                 if task.type == TaskType.SEAMLESS.value:
                     result_url = await ai_client.seamless_pattern_conversion(
                         image_bytes, task_options
@@ -1117,6 +1158,10 @@ class ProcessingService:
                 result_preview_filenames = []
                 total_size = 0
                 result_dimensions = None
+                if is_tuzi_banana:
+                    state = (task.extra_metadata or {}).get(TUZI_BANANA_STATE_KEY) or {}
+                    if state.get("width") and state.get("height"):
+                        result_dimensions = {"width": state["width"], "height": state["height"]}
                 downstream_details = self._describe_downstream(task.type, task_options)
 
                 for idx, single_result_url in enumerate(result_urls):

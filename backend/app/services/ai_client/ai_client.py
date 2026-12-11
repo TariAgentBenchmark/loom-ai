@@ -11,6 +11,7 @@ from app.services.ai_client.base_client import BaseAIClient
 from app.services.ai_client.gemini_client import GeminiClient
 from app.services.ai_client.apyi_gemini_client import ApyiGeminiClient
 from app.services.ai_client.tuzi_gemini_client import TuziGeminiClient
+from app.services.ai_client.tuzi_banana_client import TuziBananaClient
 from app.services.ai_client.tuzi_openai_client import (
     TUZI_GPT_IMAGE_2_MODEL,
     TUZI_GPT_IMAGE_2_VIP_MODEL,
@@ -40,6 +41,13 @@ from app.services.ai_model_route_service import (
     AIModelRouteService,
 )
 from app.services.file_service import FileService
+from app.services.tuzi_banana_options import (
+    TUZI_BANANA_MODES,
+    TUZI_UPSCALE_ENGINE,
+    TUZI_UPSCALE_PROMPT,
+    prompt_edit_mode,
+    requests_transparent_background,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +120,7 @@ class AIClient:
         self.gemini_client = GeminiClient()
         self.apyi_gemini_client = ApyiGeminiClient()
         self.tuzi_gemini_client = TuziGeminiClient()
+        self.tuzi_banana_client = TuziBananaClient()
         self.tuzi_openai_client = TuziOpenAIClient()
         self.haoee_gemini_client = HaoeeGeminiClient()
         self.krapi_gemini_client = KrapiGeminiClient()
@@ -407,7 +416,24 @@ class AIClient:
     ) -> str:
         """根据自然语言指令编辑图片"""
         options = options or {}
-        if str(options.get("model") or "").strip().lower() == "seedream_pro":
+        mode = prompt_edit_mode(options.get("model"))
+        if mode in TUZI_BANANA_MODES:
+            prompt = str(options.get("instruction") or "").strip()
+            if options.get("width") or options.get("height"):
+                raise ValueError("兔子模型不支持自定义像素宽高，请选择分辨率档位")
+            images = [image_bytes]
+            secondary = options.get("secondary_image_bytes")
+            if isinstance(secondary, (bytes, bytearray)):
+                images.append(bytes(secondary))
+            return await self.tuzi_banana_client.generate(
+                images, prompt, TUZI_BANANA_MODES[mode],
+                transparent=requests_transparent_background(prompt),
+                aspect_ratio=options.get("aspect_ratio"),
+                state=options.get("_tuzi_banana_state"),
+                checkpoint=options.get("_tuzi_banana_checkpoint"),
+            )
+
+        if mode == "seedream_pro":
             instruction = str(options.get("instruction") or "").strip()
             if not instruction:
                 raise ValueError("请提供修改指令")
@@ -1712,6 +1738,15 @@ class AIClient:
         """AI高清放大图片，支持多种引擎"""
         options = options or {}
         engine = (options.get("engine") or "meitu_v2").strip().lower()
+        if engine == TUZI_UPSCALE_ENGINE:
+            if custom_width or custom_height or options.get("width") or options.get("height"):
+                raise ValueError("兔子 8K 不支持自定义像素宽高")
+            resolved_bytes = await self._ensure_image_bytes(image_url, image_bytes)
+            return await self.tuzi_banana_client.generate(
+                [resolved_bytes], TUZI_UPSCALE_PROMPT, "8K",
+                state=options.get("_tuzi_banana_state"),
+                checkpoint=options.get("_tuzi_banana_checkpoint"),
+            )
         if engine != "runninghub_4k_ultra" and has_route(options, UPSCALE_ROUTE):
             selected = AIModelRouteService.resolve_runtime_from_options(options, UPSCALE_ROUTE)["provider"]
             if selected != "current":

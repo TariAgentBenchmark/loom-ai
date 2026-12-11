@@ -167,7 +167,7 @@ describe("processing task creation", () => {
     }),
   });
 
-  it.each([undefined, "runninghub_vr2", "runninghub_4k_ultra"] as const)(
+  it.each([undefined, "runninghub_vr2", "runninghub_4k_ultra", "tuzi_8k"] as const)(
     "uses the supported upscale engine %s for single and batch tasks",
     async (upscaleEngine) => {
       const fetchMock = jest.fn().mockResolvedValue(mockSuccessResponse());
@@ -197,7 +197,7 @@ describe("processing task creation", () => {
     },
   );
 
-  it.each(["seedream_pro", "new", "pro_4k"] as const)(
+  it.each(["seedream_pro", "new", "pro_4k", "tuzi_banana_2k", "tuzi_banana_4k", "tuzi_banana_8k"] as const)(
     "passes prompt-edit model %s consistently to single and batch tasks",
     async (model) => {
       const fetchMock = jest.fn().mockResolvedValue(mockSuccessResponse());

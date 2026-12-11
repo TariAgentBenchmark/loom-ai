@@ -22,7 +22,7 @@ import RegisterModal, { type PrefilledInviteContext } from '../components/Regist
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
 import DisclaimerBar from '../components/DisclaimerBar';
 import UserReferralModal from '../components/UserReferralModal';
-import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, toPromptEditModel } from '../lib/processing';
+import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, UpscaleEngine, toPromptEditModel } from '../lib/processing';
 import {
   authenticate,
   clearPersistedSession,
@@ -179,7 +179,7 @@ function HomeContent() {
   const [denimAspectRatio, setDenimAspectRatio] = useState<string>('default');
   const [denimImageCount, setDenimImageCount] = useState<number>(2);
   const [generalImageCount, setGeneralImageCount] = useState<number>(4);
-  const [upscaleEngine, setUpscaleEngine] = useState<'meitu_v2' | 'runninghub_vr2' | 'runninghub_4k_ultra'>(DEFAULT_UPSCALE_ENGINE);
+  const [upscaleEngine, setUpscaleEngine] = useState<UpscaleEngine>(DEFAULT_UPSCALE_ENGINE);
   const [expandRatio, setExpandRatio] = useState<string>('original');
   const [expandEdges, setExpandEdges] = useState<ExpandEdgesState>({
     top: '0.00',

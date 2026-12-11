@@ -11,14 +11,19 @@ export type ProcessingMethod =
   | "seamless_loop"
   | "similar_image";
 
-export type PromptEditMode = "standard" | "pro_4k" | "seedream_pro";
+export const TUZI_PROMPT_EDIT_MODES = ["tuzi_banana_2k", "tuzi_banana_4k", "tuzi_banana_8k"] as const;
+export type TuziPromptEditMode = typeof TUZI_PROMPT_EDIT_MODES[number];
+export type PromptEditMode = "standard" | "pro_4k" | "seedream_pro" | TuziPromptEditMode;
+export type PromptEditApiModel = Exclude<PromptEditMode, "standard"> | "new" | "original";
 
-export type PromptEditApiModel = "new" | "original" | "pro_4k" | "seedream_pro";
+export const isTuziPromptEditMode = (mode: PromptEditMode): mode is TuziPromptEditMode =>
+  TUZI_PROMPT_EDIT_MODES.some((value) => value === mode);
 
 export const toPromptEditModel = (mode?: PromptEditMode): PromptEditApiModel =>
-  mode === "seedream_pro" ? "seedream_pro" : mode === "pro_4k" ? "pro_4k" : "new";
+  !mode || mode === "standard" ? "new" : mode;
 
 export const DEFAULT_UPSCALE_ENGINE = "runninghub_vr2";
+export type UpscaleEngine = "meitu_v2" | typeof DEFAULT_UPSCALE_ENGINE | "runninghub_4k_ultra" | "tuzi_8k";
 
 interface ProcessingMethodInfo {
   title: string;
@@ -244,9 +249,15 @@ export const resolvePricingServiceKey = (
   },
 ) => {
   if (method === "prompt_edit") {
-    return options?.promptEditMode === "pro_4k"
-      ? "prompt_edit_pro_4k"
-      : "prompt_edit";
+    switch (options?.promptEditMode) {
+      case "tuzi_banana_8k":
+        return "prompt_edit_tuzi_banana_8k";
+      case "pro_4k":
+      case "tuzi_banana_4k":
+        return "prompt_edit_pro_4k";
+      default:
+        return "prompt_edit";
+    }
   }
 
   if (method === "extract_pattern") {

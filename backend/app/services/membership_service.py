@@ -25,7 +25,7 @@ from app.models.membership_package import (
 )
 from app.models.user import User
 from app.services.credit_math import multiply, to_decimal, to_float
-from app.services.service_pricing import resolve_pricing_target
+from app.services.service_pricing import DERIVED_PRICES, resolve_pricing_target
 
 
 class MembershipService:
@@ -319,6 +319,31 @@ class MembershipService:
                         effective_price=effective_price,
                     )
                 )
+
+            # Derived variants are visible to clients but not separately editable.
+            variant_map = {(v.parent_service_key, v.variant_key): v for v in variants}
+            for (parent, variant_key, label), (source, multiplier) in DERIVED_PRICES.items():
+                parent_service = service_map.get(parent)
+                if not parent_service:
+                    continue
+                source_variant = variant_map.get((parent, source))
+                source_price = (
+                    source_variant.price_credits
+                    if source_variant and source_variant.active and source_variant.price_credits is not None
+                    else parent_service.price_credits
+                )
+                pricing_key = f"{parent}_{variant_key}"
+                result.append({
+                    **self._serialize_service_price(parent_service),
+                    "service_id": pricing_key,
+                    "service_key": pricing_key,
+                    "service_name": f"{parent_service.service_name}-{label}",
+                    "parent_service_key": parent,
+                    "variant_key": variant_key,
+                    "variant_name": label,
+                    "description": "对应 4K 档积分的两倍",
+                    "price_credits": to_float(multiply(source_price, multiplier)),
+                })
 
         result.sort(key=lambda item: item["service_key"])
         return result
@@ -861,13 +886,13 @@ class MembershipService:
             return None
 
         effective_price = base_price
-        if pricing_target.variant_key:
+        if pricing_target.price_variant_key:
             variant = (
                 db.query(ServicePriceVariant)
                 .filter(
                     ServicePriceVariant.parent_service_key
                     == pricing_target.service_key,
-                    ServicePriceVariant.variant_key == pricing_target.variant_key,
+                    ServicePriceVariant.variant_key == pricing_target.price_variant_key,
                 )
                 .first()
             )
@@ -875,7 +900,7 @@ class MembershipService:
                 if variant.price_credits is not None:
                     effective_price = to_decimal(variant.price_credits)
 
-        return multiply(effective_price, quantity)
+        return multiply(effective_price, quantity * pricing_target.multiplier)
 
     async def can_afford_service(
         self,

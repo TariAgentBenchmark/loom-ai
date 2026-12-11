@@ -520,7 +520,12 @@ export default function BatchUploadModal({
 
                     {method === 'prompt_edit' && (
                         <div className="mb-6 space-y-3">
-                            <PromptEditModelSelector value={promptEditMode} onChange={onPromptEditModeChange} disabled={isProcessing || isPreparingFiles} />
+                            <PromptEditModelSelector
+                                value={promptEditMode}
+                                onChange={onPromptEditModeChange}
+                                onInstructionChange={onInstructionChange}
+                                disabled={isProcessing || isPreparingFiles}
+                            />
                         </div>
                     )}
 
