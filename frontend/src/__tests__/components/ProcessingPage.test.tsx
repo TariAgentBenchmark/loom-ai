@@ -7,6 +7,7 @@ jest.mock("@/components/HistoryList", () => () => null);
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   getServiceCost: jest.fn().mockResolvedValue({ unit_cost: 1 }),
+  getPublicServicePrices: jest.fn().mockResolvedValue({ data: [{ service_key: "extract_pattern_combined", price_credits: 1.7 }] }),
 }));
 
 describe("upscale options", () => {
@@ -21,8 +22,6 @@ describe("upscale options", () => {
         processedImage={null}
         isProcessing={false}
         hasUploadedImage={false}
-        onBack={jest.fn()}
-        onOpenPricingModal={jest.fn()}
         onProcessImage={jest.fn()}
         onDragOver={jest.fn()}
         onDrop={jest.fn()}
@@ -57,6 +56,15 @@ describe("upscale options", () => {
     });
   });
 
+  it("does not duplicate the global header inside the processing pane", async () => {
+    renderPage();
+    expect(screen.queryByRole("button", { name: "套餐充值" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /返回/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "AI高清", level: 1 })).toHaveClass("sr-only");
+    expect(screen.getByRole("button", { name: "联系管理员" })).toBeInTheDocument();
+    await waitFor(() => expect(getServiceCost).toHaveBeenCalled());
+  });
+
   it("adds a separate Tuzi 8K option and uses its price", async () => {
     const onChange = renderPage("tuzi_8k");
     const option = screen.getByRole("button", { name: "8K超清" });
@@ -80,4 +88,40 @@ describe("upscale options", () => {
       );
     });
   });
+});
+
+it("shows extraction to visitors but gates upload, generation and batch behind login", async () => {
+  const login = jest.fn();
+  const processImage = jest.fn();
+  const batch = jest.fn();
+  const fileInput = React.createRef<HTMLInputElement>();
+  render(
+    <ProcessingPage
+      method="extract_pattern"
+      patternType="combined"
+      imagePreview={null}
+      processedImage={null}
+      isProcessing={false}
+      hasUploadedImage={false}
+      onRequestLogin={login}
+      onProcessImage={processImage}
+      onBatchModeChange={batch}
+      onDragOver={jest.fn()}
+      onDrop={jest.fn()}
+      fileInputRef={fileInput}
+      onFileInputChange={jest.fn()}
+    />,
+  );
+  const upload = screen.getByRole("button", { name: /拖拽图片或点击上传/ });
+  const openPicker = jest.spyOn(fileInput.current!, "click");
+  fireEvent.click(upload);
+  fireEvent.keyDown(upload, { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: "登录后生成" }));
+  fireEvent.click(screen.getByRole("button", { name: "批量处理" }));
+  expect(login).toHaveBeenCalledTimes(4);
+  expect(openPicker).not.toHaveBeenCalled();
+  expect(processImage).not.toHaveBeenCalled();
+  expect(batch).not.toHaveBeenCalled();
+  expect(fileInput.current).toBeDisabled();
+  await screen.findByText(/1.7 积分\/次/);
 });

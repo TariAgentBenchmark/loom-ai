@@ -11,6 +11,8 @@ export type ProcessingMethod =
   | "seamless_loop"
   | "similar_image";
 
+export const DEFAULT_WORKSPACE_METHOD = "extract_pattern" satisfies ProcessingMethod;
+
 export const TUZI_PROMPT_EDIT_MODES = ["tuzi_banana_2k", "tuzi_banana_4k", "tuzi_banana_8k"] as const;
 export type TuziPromptEditMode = typeof TUZI_PROMPT_EDIT_MODES[number];
 export type PromptEditMode = "standard" | "pro_4k" | "seedream_pro" | TuziPromptEditMode;

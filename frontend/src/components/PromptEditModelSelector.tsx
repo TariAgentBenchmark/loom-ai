@@ -36,14 +36,14 @@ export default function PromptEditModelSelector({ value, onChange, onInstruction
   }, [value]);
 
   const style = (active: boolean) =>
-    `rounded-xl border px-1.5 py-3 text-sm font-semibold transition-all ${active
+    `min-h-11 rounded-lg border px-1 py-2 text-sm font-semibold transition-all ${active
       ? "border-blue-500 bg-blue-50 text-blue-600 shadow-sm"
       : "border-gray-200 text-gray-700 hover:border-blue-300"} disabled:opacity-50`;
 
   return (
     <div className="space-y-3">
       <h4 className="text-sm md:text-base font-semibold text-gray-900">模型选择</h4>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-[1fr_1fr_1.35fr] gap-2">
         <button type="button" aria-pressed={isLegacy} disabled={disabled}
           className={style(isLegacy)} onClick={() => onChange?.(legacyMode.current)}>
           模型1
@@ -53,8 +53,8 @@ export default function PromptEditModelSelector({ value, onChange, onInstruction
           模型pro
         </button>
         <button type="button" aria-pressed={isTuzi} disabled={disabled}
-          className={style(isTuzi)} onClick={() => onChange?.(tuziMode.current)}>
-          兔子模型
+          className={`${style(isTuzi)} whitespace-nowrap`} onClick={() => onChange?.(tuziMode.current)}>
+          多功能模型
         </button>
       </div>
       {isPro ? (
@@ -62,7 +62,7 @@ export default function PromptEditModelSelector({ value, onChange, onInstruction
       ) : isTuzi ? (
         <div className="space-y-3">
           <div className="space-y-2">
-            <h4 className="text-sm font-semibold text-gray-700">兔子模型分辨率</h4>
+            <h4 className="text-sm font-semibold text-gray-700">多功能模型分辨率</h4>
             <div className="grid grid-cols-3 gap-2">
               {TUZI_SIZES.map(([mode, label]) => (
                 <button key={mode} type="button" aria-pressed={value === mode}

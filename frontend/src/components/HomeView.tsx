@@ -9,7 +9,6 @@ import {
   History,
   User,
   ChevronDown,
-  LayoutGrid,
   AlertTriangle,
   Menu,
   X,
@@ -17,7 +16,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { getProcessingMethodInfo, type ProcessingMethod } from '../lib/processing';
+import { DEFAULT_WORKSPACE_METHOD, getProcessingMethodInfo, type ProcessingMethod } from '../lib/processing';
 import HistoryList from './HistoryList';
 import ImagePreview from './ImagePreview';
 import { HistoryTask, type CreditBalanceResponse, getNotifications, markAllNotificationsRead } from '../lib/api';
@@ -35,8 +34,7 @@ type AccountSummary = {
 
 interface HomeViewProps {
   onSelectMethod: (method: ProcessingMethod) => void;
-  onGoHome: () => void;
-  activeMethod: ProcessingMethod | null;
+  activeMethod: ProcessingMethod;
   processingMethods?: ReadonlyArray<ProcessingMethod>;
   navigationLocked?: boolean;
   children?: React.ReactNode;
@@ -58,7 +56,7 @@ interface HomeViewProps {
 }
 
 export const WORKSPACE_TOOLS = [
-  'extract_pattern', 'prompt_edit', 'style', 'similar_image',
+  DEFAULT_WORKSPACE_METHOD, 'prompt_edit', 'style', 'similar_image',
   'watermark_removal', 'noise_removal', 'embroidery', 'flat_to_3d',
   'upscale', 'expand_image', 'seamless_loop',
 ] as const satisfies ReadonlyArray<ProcessingMethod>;
@@ -88,7 +86,6 @@ const membershipLabel = (membershipType: MembershipTag) => {
 
 const HomeView: React.FC<HomeViewProps> = ({
   onSelectMethod,
-  onGoHome,
   activeMethod,
   processingMethods = [],
   navigationLocked = false,
@@ -280,8 +277,8 @@ const HomeView: React.FC<HomeViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={onGoHome}
-              aria-label="图云首页"
+              onClick={() => onSelectMethod(DEFAULT_WORKSPACE_METHOD)}
+              aria-label="图云：打开提取花型"
               disabled={navigationLocked}
               className="hidden shrink-0 rounded-lg focus-visible:outline focus-visible:outline-blue-500 sm:block disabled:opacity-50"
             >
@@ -524,10 +521,10 @@ const HomeView: React.FC<HomeViewProps> = ({
         <aside
           id={sidebarId}
           aria-label="工具栏"
-          className={`${sidebarOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] shrink-0 flex-col border-r border-gray-200 bg-white lg:static lg:z-auto lg:flex lg:w-44 xl:w-48`}
+          className={`${sidebarOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] shrink-0 flex-col border-r border-gray-200 bg-white lg:static lg:z-auto lg:flex lg:w-48 xl:w-52`}
         >
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
-            <h2 className="text-sm font-semibold text-gray-900">AI 工具</h2>
+            <h2 className="text-base font-semibold text-gray-900">AI 工具</h2>
             <button
               type="button"
               ref={sidebarCloseRef}
@@ -539,19 +536,6 @@ const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
           <nav aria-label="AI 工具" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 py-2">
-            <button
-              type="button"
-              onClick={() => {
-                onGoHome();
-                closeSidebar();
-              }}
-              disabled={navigationLocked}
-              aria-current={activeMethod === null ? 'page' : undefined}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700 disabled:opacity-50"
-            >
-              <LayoutGrid className="h-5 w-5 shrink-0" aria-hidden="true" />
-              工具首页
-            </button>
             {WORKSPACE_TOOLS.map((method) => {
               const { icon, title } = getProcessingMethodInfo(method);
               const isProcessing = processingMethods.includes(method);
@@ -565,9 +549,9 @@ const HomeView: React.FC<HomeViewProps> = ({
                   }}
                   disabled={navigationLocked}
                   aria-current={activeMethod === method ? 'page' : undefined}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700 disabled:opacity-50"
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-base font-medium leading-snug text-gray-700 hover:bg-gray-50 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700 disabled:opacity-50"
                 >
-                  <img src={icon} alt="" className="h-5 w-5 shrink-0 rounded object-contain" />
+                  <img src={icon} alt="" className="h-6 w-6 shrink-0 rounded object-contain" />
                   <span>{title}</span>
                   {isProcessing && (
                     <span className="ml-auto shrink-0 rounded bg-amber-50 px-1 text-[10px] text-amber-800">处理中</span>
@@ -579,36 +563,7 @@ const HomeView: React.FC<HomeViewProps> = ({
         </aside>
 
         <main ref={workspaceRef} className="min-w-0 flex-1 lg:overflow-y-auto">
-          {activeMethod ? children : (
-            <section className="mx-auto max-w-4xl px-5 py-10 sm:px-10 lg:py-16">
-              <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-6 shadow-sm sm:p-10">
-                <div className="mb-4 inline-flex rounded-xl bg-blue-100 p-3 text-blue-600">
-                  <Sparkles className="h-6 w-6" aria-hidden="true" />
-                </div>
-                <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">图云 AI 工具台</h1>
-                <p className="mt-3 text-sm leading-6 text-gray-600 sm:text-base">
-                  从工具菜单选择需要的功能，上传图片即可开始处理。
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setSidebarOpen(true)}
-                  className="mt-5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 lg:hidden"
-                >
-                  选择工具
-                </button>
-              </div>
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-gray-200 bg-white p-4">
-                  <h2 className="text-sm font-semibold text-gray-900">图片建议</h2>
-                  <p className="mt-1 text-sm text-gray-600">建议使用清晰的原图，分辨率在 1024–2048 像素之间。</p>
-                </div>
-                <div className="rounded-xl border border-gray-200 bg-white p-4">
-                  <h2 className="text-sm font-semibold text-gray-900">账户与记录</h2>
-                  <p className="mt-1 text-sm text-gray-600">在顶部「我的账户」查看积分明细、历史记录及批量下载。</p>
-                </div>
-              </div>
-            </section>
-          )}
+          {children}
         </main>
       </div>
 

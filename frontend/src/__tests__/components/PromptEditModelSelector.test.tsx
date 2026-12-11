@@ -38,7 +38,8 @@ it("uses ordinary prompt-edit pricing for Seedream and keeps old 4K pricing", ()
 it("offers 2K/4K/8K and editable presets only for Tuzi", () => {
   render(<Wrapper />);
   expect(screen.queryByRole("button", { name: "接循环" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "兔子模型" }));
+  expect(screen.queryByRole("button", { name: "兔子模型" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "多功能模型" }));
   expect(screen.getByRole("button", { name: "2K" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(screen.getByRole("button", { name: "8K" }));
   expect(screen.getByRole("button", { name: "8K" })).toHaveAttribute("aria-pressed", "true");
@@ -52,7 +53,7 @@ it("offers 2K/4K/8K and editable presets only for Tuzi", () => {
   fireEvent.click(screen.getByRole("button", { name: "模型1" }));
   expect(screen.queryByRole("button", { name: "8K" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "4K" })).toHaveAttribute("aria-pressed", "true");
-  fireEvent.click(screen.getByRole("button", { name: "兔子模型" }));
+  fireEvent.click(screen.getByRole("button", { name: "多功能模型" }));
   expect(screen.getByRole("button", { name: "8K" })).toHaveAttribute("aria-pressed", "true");
 });
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import HomeView from '@/components/HomeView';
-import { processingMethodInfo } from '@/lib/processing';
+import { DEFAULT_WORKSPACE_METHOD, processingMethodInfo } from '@/lib/processing';
 
 jest.mock('@/components/HistoryList', () => function MockHistoryList() {
   return <div>测试历史列表</div>;
@@ -16,8 +16,7 @@ jest.mock('@/lib/api', () => ({
 
 const createProps = () => ({
   onSelectMethod: jest.fn(),
-  onGoHome: jest.fn(),
-  activeMethod: null,
+  activeMethod: DEFAULT_WORKSPACE_METHOD,
   onOpenPricingModal: jest.fn(),
   onOpenCreditHistory: jest.fn(),
   onOpenReferralModal: jest.fn(),
@@ -30,13 +29,14 @@ const createProps = () => ({
 });
 
 describe('workspace layout', () => {
-  it('lists each existing tool once, on the home view and inside an active tool', () => {
+  it('lists only the tools and starts with extraction selected', () => {
     const props = createProps();
-    const { rerender } = render(<HomeView {...props}>{false}</HomeView>);
-    expect(screen.getByRole('heading', { name: '图云 AI 工具台' })).toBeInTheDocument();
+    const { rerender } = render(<HomeView {...props}><div>提花表单</div></HomeView>);
+    expect(within(screen.getByRole('main')).getByText('提花表单')).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'AI 工具' });
-    expect(within(nav).getAllByRole('button')).toHaveLength(Object.keys(processingMethodInfo).length + 1);
-    expect(within(nav).getByRole('button', { name: '工具首页' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getAllByRole('button')).toHaveLength(Object.keys(processingMethodInfo).length);
+    expect(within(nav).queryByRole('button', { name: '工具首页' })).not.toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: 'AI提取花型' })).toHaveAttribute('aria-current', 'page');
     for (const [key, tool] of Object.entries(processingMethodInfo)) {
       fireEvent.click(within(nav).getByRole('button', { name: tool.title }));
       expect(props.onSelectMethod).toHaveBeenLastCalledWith(key);
@@ -52,6 +52,8 @@ describe('workspace layout', () => {
     expect(within(screen.getByRole('main')).getByText('改图表单')).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('button', { name: 'AI高清' }));
     expect(props.onSelectMethod).toHaveBeenLastCalledWith('upscale');
+    fireEvent.click(screen.getByRole('button', { name: '图云：打开提取花型' }));
+    expect(props.onSelectMethod).toHaveBeenLastCalledWith('extract_pattern');
   });
 
   it('keeps credits visible in the header and groups account actions under it', () => {
@@ -95,7 +97,7 @@ describe('workspace layout', () => {
     expect(next).toBeDisabled();
     fireEvent.click(next);
     expect(props.onSelectMethod).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: '工具首页' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '图云：打开提取花型' })).toBeDisabled();
   });
 
   it('shows a login action instead of account shortcuts to guests', () => {

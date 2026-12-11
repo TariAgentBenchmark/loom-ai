@@ -369,9 +369,7 @@ interface ProcessingPageProps {
   currentTaskId?: string;
   isProcessing: boolean;
   hasUploadedImage: boolean;
-  onBack: () => void;
-  navigationLocked?: boolean;
-  onOpenPricingModal: () => void;
+  onRequestLogin?: () => void;
   onProcessImage: () => void;
   onDragOver: (event: React.DragEvent<HTMLDivElement>) => void;
   onDrop: (event: React.DragEvent<HTMLDivElement>) => void;
@@ -431,9 +429,7 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
   currentTaskId,
   isProcessing,
   hasUploadedImage,
-  onBack,
-  navigationLocked = false,
-  onOpenPricingModal,
+  onRequestLogin,
   onProcessImage,
   onDragOver,
   onDrop,
@@ -503,7 +499,23 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
   }, [successMessage, errorMessage]);
   const isPromptReady =
     method !== "prompt_edit" || Boolean(promptInstruction?.trim());
-  const isActionDisabled = !hasUploadedImage || isProcessing || !isPromptReady;
+  const needsLogin = Boolean(onRequestLogin);
+  const isActionDisabled = isProcessing || (!needsLogin && (!hasUploadedImage || !isPromptReady));
+
+  const openUploadPicker = (input?: HTMLInputElement | null) => {
+    if (isProcessing) return;
+    if (onRequestLogin) {
+      onRequestLogin();
+      return;
+    }
+    input?.click();
+  };
+  const handleUploadKey = (event: React.KeyboardEvent, input?: HTMLInputElement | null) => {
+    if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    openUploadPicker(input);
+  };
+
   const [serviceCredits, setServiceCredits] = useState<number | null>(null);
   const [isLoadingServiceCost, setIsLoadingServiceCost] = useState(true);
   const processedImageUrls = useMemo(
@@ -540,7 +552,7 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
     {
       value: "tuzi_8k",
       label: "8K超清",
-      description: "兔子模型高清重绘图中图案，其他不变。8K 出图可能需要更长时间。",
+      description: "8K 高清重绘图中图案，其他不变，出图可能需要更长时间。",
     },
   ];
   const patternTypeOptions: { value: string; label: string; hint?: string }[] =
@@ -647,16 +659,16 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
     [isProcessing, onClearSecondaryImage],
   );
   const denoiseValue = Math.max(0, Math.min(1, denoise));
-  const uploadZoneClasses = `border-2 border-dashed rounded-lg md:rounded-xl p-4 md:p-8 text-center transition flex items-center justify-center ${isProcessing
+  const uploadZoneClasses = `border-2 border-dashed rounded-lg p-3 md:p-4 text-center transition flex items-center justify-center ${isProcessing
     ? "cursor-not-allowed opacity-60 pointer-events-none"
     : "cursor-pointer"
     } ${isSeamlessLoop
-      ? "border-blue-300 hover:border-blue-400 bg-blue-50/70 min-h-[220px] md:min-h-[260px]"
+      ? "border-blue-300 hover:border-blue-400 bg-blue-50/70 min-h-[190px] md:min-h-[220px]"
       : isExpandImage
-        ? "border-gray-300 hover:border-blue-400 bg-white min-h-[210px] md:min-h-[260px]"
-        : "border-gray-300 hover:border-blue-400 min-h-[150px] md:min-h-[200px]"
+        ? "border-gray-300 hover:border-blue-400 bg-white min-h-[180px] md:min-h-[220px]"
+        : "border-gray-300 hover:border-blue-400 min-h-[128px] md:min-h-[160px]"
     }`;
-  const promptUploadBase = `border-2 border-dashed rounded-lg md:rounded-xl p-4 md:p-6 text-center transition flex items-center justify-center min-h-[170px] md:min-h-[200px] ${isProcessing
+  const promptUploadBase = `border-2 border-dashed rounded-lg p-2 sm:p-3 text-center transition flex items-center justify-center min-h-[136px] md:min-h-[160px] ${isProcessing
     ? "cursor-not-allowed opacity-60 pointer-events-none"
     : "cursor-pointer"
     }`;
@@ -908,45 +920,7 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
 
   return (
     <div className="flex min-w-0 flex-col bg-gray-50 lg:h-full">
-      <header className="shrink-0 border-b border-gray-200 bg-white">
-        <div className="flex items-center justify-between gap-2 px-4 py-3 md:px-6">
-          <div className="flex items-center space-x-2 md:space-x-4">
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="返回工具首页"
-              disabled={navigationLocked}
-              className="flex items-center space-x-1 text-gray-600 transition hover:text-gray-900 disabled:opacity-50 md:space-x-2"
-            >
-              <span>←</span>
-              <span className="hidden sm:inline">返回</span>
-            </button>
-            <div className="flex items-center space-x-2 md:space-x-3">
-              <div className="flex h-6 w-6 md:h-8 md:w-8 items-center justify-center rounded-lg bg-white shadow-md overflow-hidden">
-                <img
-                  src={info.icon}
-                  alt={info.title}
-                  className="h-4 w-4 md:h-6 md:w-6 object-contain"
-                />
-              </div>
-              <h1 className="text-base md:text-xl font-bold text-gray-900">
-                {info.title}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2 md:space-x-4">
-            {accessToken && (
-              <button
-                onClick={onOpenPricingModal}
-                className="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-sm font-medium transition-all shadow-sm"
-              >
-                套餐充值
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+      <h1 className="sr-only">{info.title}</h1>
 
       {/* 提示横幅 */}
       <div className="shrink-0 border-b border-blue-100 bg-gradient-to-r from-blue-50 to-indigo-50 px-4 py-2">
@@ -962,22 +936,21 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
-        <div className="w-full shrink-0 border-b border-gray-200 bg-white p-4 lg:w-72 lg:overflow-y-auto lg:border-b-0 lg:border-r xl:w-80 xl:p-6 2xl:w-96">
-          <div className="mb-4 md:mb-6">
-            <h3 className="text-base md:text-lg font-semibold text-gray-900 mb-3 md:mb-4">
+        <div className="w-full shrink-0 border-b border-gray-200 bg-white p-3 sm:p-4 lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r xl:w-72 2xl:w-80">
+          <div className="mb-3 md:mb-4">
+            <h3 className="mb-2 text-base font-semibold text-gray-900 md:mb-3">
               上传图片
             </h3>
             {method === "prompt_edit" ? (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4">
+              <div className="grid grid-cols-2 gap-2 xl:gap-3">
                 <div
                   className={promptPrimaryClasses}
                   onDragOver={onDragOver}
                   onDrop={onDrop}
-                  onClick={() => {
-                    if (isProcessing) return;
-                    fileInputRef.current?.click();
-                  }}
+                  onClick={() => openUploadPicker(fileInputRef.current)}
                   role="button"
+                  tabIndex={isProcessing ? -1 : 0}
+                  onKeyDown={(event) => handleUploadKey(event, fileInputRef.current)}
                   aria-disabled={isProcessing}
                 >
                   {imagePreview ? (
@@ -1001,18 +974,14 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
                       </p>
                     </div>
                   ) : (
-                        <div className="space-y-2 md:space-y-3">
-                          <div className="mx-auto flex h-10 w-10 md:h-12 md:w-12 items-center justify-center rounded-lg md:rounded-xl bg-gray-100 text-gray-400">
-                            ⬆
-                          </div>
-                          <div>
-                            <p className="text-sm md:text-base font-semibold text-gray-800">
-                          上传图片1（待修改图）
-                            </p>
-                            <p className="text-xs md:text-sm text-gray-500">
-                              支持 JPG、PNG 等格式
-                            </p>
-                          </div>
+                    <div className="space-y-2">
+                      <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100 text-gray-400">
+                        ⬆
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-gray-800">上传图片1（待修改图）</p>
+                        <p className="text-xs text-gray-500">支持 JPG、PNG 等格式</p>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1021,11 +990,10 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
                   className={promptSecondaryClasses}
                   onDragOver={onSecondaryDragOver || onDragOver}
                   onDrop={onSecondaryDrop || onDrop}
-                  onClick={() => {
-                    if (isProcessing) return;
-                    secondaryFileInputRef?.current?.click();
-                  }}
+                  onClick={() => openUploadPicker(secondaryFileInputRef?.current)}
                   role="button"
+                  tabIndex={isProcessing ? -1 : 0}
+                  onKeyDown={(event) => handleUploadKey(event, secondaryFileInputRef?.current)}
                   aria-disabled={isProcessing}
                 >
                   {secondaryImagePreview ? (
@@ -1049,18 +1017,14 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
                       </p>
                     </div>
                   ) : (
-                        <div className="space-y-2 md:space-y-3">
-                          <div className="mx-auto flex h-10 w-10 md:h-12 md:w-12 items-center justify-center rounded-lg md:rounded-xl bg-amber-100 text-amber-500">
-                            ⬆
-                          </div>
-                          <div>
-                            <p className="text-sm md:text-base font-semibold text-gray-800">
-                          上传图片2（参考图，可选）
-                            </p>
-                            <p className="text-xs md:text-sm text-gray-600">
-                              支持 JPG、PNG 等格式
-                            </p>
-                          </div>
+                    <div className="space-y-2">
+                      <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-500">
+                        ⬆
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-gray-800">上传图片2（参考图，可选）</p>
+                        <p className="text-xs text-gray-600">支持 JPG、PNG 等格式</p>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1070,13 +1034,10 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
                 className={uploadZoneClasses}
                 onDragOver={onDragOver}
                 onDrop={onDrop}
-                onClick={() => {
-                  if (isProcessing) {
-                    return;
-                  }
-                  fileInputRef.current?.click();
-                }}
+                onClick={() => openUploadPicker(fileInputRef.current)}
                 role="button"
+                tabIndex={isProcessing ? -1 : 0}
+                onKeyDown={(event) => handleUploadKey(event, fileInputRef.current)}
                 aria-disabled={isProcessing}
               >
                 {imagePreview ? (
@@ -1151,7 +1112,7 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
               accept="image/*"
               onChange={onFileInputChange}
               className="hidden"
-              disabled={isProcessing}
+              disabled={isProcessing || needsLogin}
             />
             <input
               ref={secondaryFileInputRef}
@@ -1159,13 +1120,13 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
               accept="image/*"
               onChange={onSecondaryFileInputChange}
               className="hidden"
-              disabled={isProcessing}
+              disabled={isProcessing || needsLogin}
             />
           </div>
 
-          <div className="mb-4 md:mb-6">
-            <div className="mb-3">
-              <div className="w-full rounded-lg md:rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-center text-xs md:text-sm text-blue-700">
+          <div className="mb-3 md:mb-4">
+            <div className="mb-2.5">
+              <div className="w-full rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-2 text-center text-xs text-blue-700">
                 {isLoadingServiceCost
                   ? "价格加载中…"
                   : serviceCredits !== null
@@ -1174,9 +1135,10 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
               </div>
             </div>
             <button
-              onClick={onProcessImage}
+              type="button"
+              onClick={onRequestLogin ?? onProcessImage}
               disabled={isActionDisabled}
-              className="w-full bg-gradient-to-r from-pink-500 to-pink-600 hover:from-pink-600 hover:to-pink-700 disabled:from-gray-400 disabled:to-gray-500 text-white font-medium py-3 px-4 md:py-4 md:px-6 rounded-lg md:rounded-xl text-base md:text-lg shadow-lg transition-all transform hover:scale-105 disabled:hover:scale-100"
+              className="min-h-11 w-full rounded-lg bg-gradient-to-r from-pink-500 to-pink-600 px-3 py-2.5 text-sm font-medium text-white shadow-md transition hover:from-pink-600 hover:to-pink-700 disabled:from-gray-400 disabled:to-gray-500"
             >
               {isProcessing ? (
                 <div className="flex items-center justify-center space-x-2">
@@ -1184,15 +1146,16 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
                   <span>处理中...</span>
                 </div>
               ) : (
-                "一键生成"
+                needsLogin ? "登录后生成" : "一键生成"
               )}
             </button>
 
             {/* Batch Processing Button */}
             {onBatchModeChange && !batchMode && (
               <button
-                onClick={() => onBatchModeChange(true)}
-                className="mt-3 md:mt-4 w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white font-medium py-3 px-4 md:py-3.5 md:px-6 rounded-lg md:rounded-xl text-sm md:text-base shadow-md transition-all transform hover:scale-105"
+                type="button"
+                onClick={() => onRequestLogin ? onRequestLogin() : onBatchModeChange(true)}
+                className="mt-2.5 min-h-11 w-full rounded-lg bg-gradient-to-r from-blue-500 to-blue-600 px-3 py-2.5 text-sm font-medium text-white shadow-md transition hover:from-blue-600 hover:to-blue-700"
               >
                 批量处理
               </button>
@@ -1409,13 +1372,14 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
                 disabled={isProcessing}
               />
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h4 className="text-sm md:text-base font-semibold text-gray-900">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h4 className="shrink-0 text-sm font-semibold text-gray-900 md:text-base">
                     输入指令
                   </h4>
-                  <div className="relative">
+                  <div className="min-w-0">
                     <select
-                      className="text-xs border border-gray-200 rounded-lg px-2 py-1 text-gray-600 focus:ring-2 focus:ring-blue-400 focus:border-blue-400"
+                      aria-label="指令参考"
+                      className="max-w-full rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-600 focus:border-blue-400 focus:ring-2 focus:ring-blue-400"
                       defaultValue=""
                       onChange={(event) => {
                         const value = event.target.value;
@@ -1442,7 +1406,7 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
                     onPromptInstructionChange?.(event.target.value)
                   }
                   placeholder="例如：把图中裙子的颜色改成白色"
-                  className="w-full min-h-[90px] md:min-h-[110px] rounded-lg md:rounded-xl border border-gray-200 px-3 py-2 md:px-4 md:py-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 resize-none"
+                  className="w-full min-h-[85px] md:min-h-[100px] rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 resize-none"
                 />
                 <p className="text-xs text-gray-500 mt-2">
                   一句话描述想要修改的细节，AI会自动处理。
