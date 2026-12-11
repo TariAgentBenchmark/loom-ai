@@ -369,6 +369,7 @@ interface ProcessingPageProps {
   isProcessing: boolean;
   hasUploadedImage: boolean;
   onBack: () => void;
+  navigationLocked?: boolean;
   onOpenPricingModal: () => void;
   onProcessImage: () => void;
   onDragOver: (event: React.DragEvent<HTMLDivElement>) => void;
@@ -430,6 +431,7 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
   isProcessing,
   hasUploadedImage,
   onBack,
+  navigationLocked = false,
   onOpenPricingModal,
   onProcessImage,
   onDragOver,
@@ -899,13 +901,16 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
   };
 
   return (
-    <div className="h-screen bg-gray-50 flex flex-col">
-      <header className="sticky top-0 z-50 bg-white border-b border-gray-200 shadow-sm">
-        <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4">
+    <div className="flex min-w-0 flex-col bg-gray-50 lg:h-full">
+      <header className="shrink-0 border-b border-gray-200 bg-white">
+        <div className="flex items-center justify-between gap-2 px-4 py-3 md:px-6">
           <div className="flex items-center space-x-2 md:space-x-4">
             <button
+              type="button"
               onClick={onBack}
-              className="flex items-center space-x-1 md:space-x-2 text-gray-600 hover:text-gray-900 transition"
+              aria-label="返回工具首页"
+              disabled={navigationLocked}
+              className="flex items-center space-x-1 text-gray-600 transition hover:text-gray-900 disabled:opacity-50 md:space-x-2"
             >
               <span>←</span>
               <span className="hidden sm:inline">返回</span>
@@ -938,8 +943,8 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
       </header>
 
       {/* 提示横幅 */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-blue-100 px-4 py-2">
-        <div className="flex items-center justify-center gap-2 text-sm">
+      <div className="shrink-0 border-b border-blue-100 bg-gradient-to-r from-blue-50 to-indigo-50 px-4 py-2">
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center text-xs sm:text-sm">
           <span className="text-gray-600">出图效果不好或有任何问题请联系管理员（免费重跑出图  解答任何网站内问题）</span>
           <button
             onClick={() => setShowWechatModal(true)}
@@ -950,8 +955,8 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-1 overflow-hidden flex-col md:flex-row">
-        <div className="w-full md:w-96 bg-white border-r border-gray-200 p-4 md:p-6 overflow-y-auto order-2 md:order-1">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+        <div className="w-full shrink-0 border-b border-gray-200 bg-white p-4 lg:w-72 lg:overflow-y-auto lg:border-b-0 lg:border-r xl:w-80 xl:p-6 2xl:w-96">
           <div className="mb-4 md:mb-6">
             <h3 className="text-base md:text-lg font-semibold text-gray-900 mb-3 md:mb-4">
               上传图片
@@ -1449,7 +1454,7 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 p-4 md:p-8 order-1 md:order-2 relative overflow-y-auto">
+        <div className="relative min-w-0 flex-1 p-4 lg:overflow-y-auto xl:p-8">
           {/* 成功消息 toast 通知 */}
           {showSuccessToast && successMessage && !errorMessage && (
             <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-2 shadow-lg text-xs md:text-sm text-green-600 fade-in">
@@ -1664,23 +1669,23 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
         </div>
 
         <div
-          className={`order-3 border-l border-gray-200 bg-white transition-all duration-200 ${
+          className={`w-full shrink-0 border-t border-gray-200 bg-white transition-all duration-200 lg:border-l lg:border-t-0 ${
             isHistoryCollapsed
-              ? "w-full overflow-hidden p-2 md:w-14"
-              : "w-full overflow-y-auto p-4 md:w-80 md:p-6"
+              ? "overflow-hidden p-2 lg:w-14"
+              : "overflow-y-auto p-4 lg:w-56 xl:w-64 2xl:w-80 2xl:p-6"
           }`}
         >
           {isHistoryCollapsed ? (
             <button
               type="button"
               onClick={() => setIsHistoryCollapsed(false)}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 md:h-full md:min-h-[140px] md:flex-col md:px-0 md:py-4"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 lg:h-full lg:min-h-[140px] lg:flex-col lg:px-0 lg:py-4"
               title="展开历史记录"
               aria-label="展开历史记录"
             >
               <ChevronLeft className="h-4 w-4" />
-              <span className="md:hidden">历史记录</span>
-              <span className="hidden text-xs leading-tight tracking-widest text-gray-500 [writing-mode:vertical-rl] md:inline">
+              <span className="lg:hidden">历史记录</span>
+              <span className="hidden text-xs leading-tight tracking-widest text-gray-500 [writing-mode:vertical-rl] lg:inline">
                 历史记录
               </span>
             </button>

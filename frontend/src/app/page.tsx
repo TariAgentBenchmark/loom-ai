@@ -1279,6 +1279,54 @@ function HomeContent() {
     />
   );
 
+  const navigationLocked = isCreatingTask || isPreparingUpload;
+
+  const resetToolInputs = () => {
+    setBatchMode(false);
+    setPromptInstruction('');
+    setPromptEditMode('standard');
+    setEmbroideryMode('embroidery');
+    setPatternType(DEFAULT_PATTERN_TYPE);
+    setDenimAspectRatio('default');
+    setDenimImageCount(2);
+    setGeneralImageCount(4);
+    setUpscaleEngine(DEFAULT_UPSCALE_ENGINE);
+    setExpandRatio('original');
+    setExpandEdges({ top: '0.00', bottom: '0.00', left: '0.00', right: '0.00' });
+    setExpandPrompt('');
+    setSeamDirection(0);
+    setSeamFit(0.7);
+    setSimilarDenoise(0.7);
+    clearPrimaryImageSelection();
+    clearSecondaryImageSelection();
+  };
+
+  const goHome = () => {
+    if (navigationLocked || currentPage === 'home') return;
+
+    setCurrentPage('home');
+    resetToolInputs();
+    setErrorMessage('');
+    setSuccessMessage('');
+    setResultTaskId(null);
+    setProcessedImage(null);
+    setProcessedImagePreview(null);
+    setProcessedImageThumbnail(null);
+    setResultOriginalImage(null);
+  };
+
+  const selectMethod = (method: ProcessingMethod) => {
+    if (!isLoggedIn) {
+      openLoginSurface();
+      return;
+    }
+    if (navigationLocked || currentMethod === method) return;
+
+    resetToolInputs();
+    setCurrentPage(method);
+    applyStoredMethodUiState(method);
+  };
+
   if (shouldUseDesktopLoginView) {
     return (
       <div className="notranslate min-h-screen flex flex-col">
@@ -1320,195 +1368,12 @@ function HomeContent() {
   return (
     <div className="notranslate min-h-screen flex flex-col">
       <div className="flex-1">
-      {currentPage !== 'home' ? (
-        <>
-          <ProcessingPage
-            method={currentPage}
-            imagePreview={imagePreview}
-            secondaryImagePreview={secondaryImagePreview}
-            processedImage={processedImage}
-            processedImageDisplay={processedImagePreview}
-            processedImageThumbnail={processedImageThumbnail}
-            comparisonOriginalImage={resultOriginalImage || imagePreview}
-            currentTaskId={currentTaskId || undefined}
-            isProcessing={isCurrentMethodProcessing || isCreatingTask || isPreparingUpload}
-            hasUploadedImage={Boolean(uploadedImage)}
-            onBack={() => {
-              setCurrentPage('home');
-              setBatchMode(false);
-              setPromptInstruction('');
-              setPromptEditMode('standard');
-              setEmbroideryMode('embroidery');
-              setPatternType(DEFAULT_PATTERN_TYPE);
-              setDenimAspectRatio('default');
-              setDenimImageCount(2);
-              setGeneralImageCount(4);
-              setUpscaleEngine(DEFAULT_UPSCALE_ENGINE);
-              setExpandRatio('original');
-              setExpandEdges({ top: '0.00', bottom: '0.00', left: '0.00', right: '0.00' });
-              setExpandPrompt('');
-              setSeamDirection(0);
-              setSeamFit(0.5);
-              setErrorMessage('');
-              setSuccessMessage('');
-              setResultTaskId(null);
-              setProcessedImage(null);
-              setProcessedImagePreview(null);
-              setProcessedImageThumbnail(null);
-              setResultOriginalImage(null);
-              clearPrimaryImageSelection();
-              clearSecondaryImageSelection();
-            }}
-            onOpenPricingModal={() => setShowPricingModal(true)}
-            onProcessImage={handleProcessImage}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
-            fileInputRef={fileInputRef}
-            secondaryFileInputRef={secondaryFileInputRef}
-            onFileInputChange={handleImageUpload}
-            onSecondaryFileInputChange={(event) => handleImageUpload(event, 'secondary')}
-            onSecondaryDragOver={handleDragOver}
-            onSecondaryDrop={(event) => handleDrop(event, 'secondary')}
-            onClearPrimaryImage={clearPrimaryImageSelection}
-            onClearSecondaryImage={clearSecondaryImageSelection}
-            errorMessage={errorMessage}
-            successMessage={successMessage}
-            accessToken={accessToken || undefined}
-            promptInstruction={promptInstruction}
-            onPromptInstructionChange={setPromptInstruction}
-            promptEditMode={promptEditMode}
-            onPromptEditModeChange={setPromptEditMode}
-            embroideryMode={embroideryMode}
-            onEmbroideryModeChange={(value) => {
-              setEmbroideryMode(value);
-              if (currentPage === 'embroidery') {
-                setProcessedImage(null);
-                setProcessedImagePreview(null);
-                setProcessedImageThumbnail(null);
-                setResultOriginalImage(null);
-                setResultTaskId(null);
-                setErrorMessage('');
-                setSuccessMessage('');
-              }
-            }}
-            patternType={patternType}
-            denimAspectRatio={denimAspectRatio}
-            onDenimAspectRatioChange={setDenimAspectRatio}
-            generalImageCount={generalImageCount}
-            onGeneralImageCountChange={setGeneralImageCount}
-            onPatternTypeChange={(value) => {
-              setPatternType(value);
-              if (currentPage === 'extract_pattern') {
-                setProcessedImage(null);
-                setProcessedImagePreview(null);
-                setProcessedImageThumbnail(null);
-                setResultOriginalImage(null);
-                setResultTaskId(null);
-                setErrorMessage('');
-                setSuccessMessage('');
-              }
-            }}
-            upscaleEngine={upscaleEngine}
-            onUpscaleEngineChange={setUpscaleEngine}
-            expandRatio={expandRatio}
-            onExpandRatioChange={setExpandRatio}
-            expandEdges={expandEdges}
-            onExpandEdgeChange={handleExpandEdgeChange}
-            expandPrompt={expandPrompt}
-            onExpandPromptChange={setExpandPrompt}
-            seamDirection={seamDirection}
-            onSeamDirectionChange={setSeamDirection}
-            seamFit={seamFit}
-            onSeamFitChange={setSeamFit}
-            denoise={similarDenoise}
-            onDenoiseChange={setSimilarDenoise}
-            historyRefreshToken={historyRefreshToken}
-            batchMode={batchMode}
-            onBatchModeChange={setBatchMode}
-          />
-
-          {/* Batch Processing Overlay */}
-          {batchMode && accessToken && (
-            <BatchProcessingWrapper
-              method={currentPage}
-              accessToken={accessToken}
-              onBack={handleBatchModeClose}
-              onHistoryRefresh={handleBatchHistoryRefresh}
-              promptInstruction={promptInstruction}
-              promptEditMode={promptEditMode}
-              onPromptEditModeChange={setPromptEditMode}
-              embroideryMode={embroideryMode}
-              onEmbroideryModeChange={setEmbroideryMode}
-              patternType={patternType}
-              onPatternTypeChange={setPatternType}
-              denimAspectRatio={denimAspectRatio}
-              onDenimAspectRatioChange={setDenimAspectRatio}
-              denimImageCount={denimImageCount}
-              generalImageCount={generalImageCount}
-              upscaleEngine={upscaleEngine}
-              expandRatio={expandRatio}
-              expandEdges={expandEdges}
-              expandPrompt={expandPrompt}
-              onExpandRatioChange={setExpandRatio}
-              onExpandEdgeChange={handleExpandEdgeChange}
-              onExpandPromptChange={setExpandPrompt}
-              seamDirection={seamDirection}
-              seamFit={seamFit}
-              onSeamDirectionChange={setSeamDirection}
-              onSeamFitChange={setSeamFit}
-            />
-          )}
-        </>
-      ) : (
         <HomeView
-          onSelectMethod={(method) => {
-            if (!isLoggedIn) {
-              openLoginSurface();
-              return;
-            }
-            setBatchMode(false);
-            setCurrentPage(method);
-            applyStoredMethodUiState(method);
-            clearPrimaryImageSelection();
-            clearSecondaryImageSelection();
-            if (method === 'prompt_edit') {
-              setPromptInstruction('');
-              setPromptEditMode('standard');
-            }
-            if (method === 'extract_pattern') {
-              setPatternType(DEFAULT_PATTERN_TYPE);
-              setDenimAspectRatio('default');
-              setDenimImageCount(2);
-              setGeneralImageCount(4);
-            }
-            if (method === 'embroidery') {
-              setEmbroideryMode('embroidery');
-            }
-            if (method === 'expand_image') {
-              setExpandRatio('original');
-              setExpandEdges({ top: '0.00', bottom: '0.00', left: '0.00', right: '0.00' });
-              setExpandPrompt('');
-            }
-            if (method === 'seamless_loop') {
-              setSeamDirection(0);
-              setSeamFit(0.7);
-            }
-            if (method === 'similar_image') {
-              setSimilarDenoise(0.7);
-            }
-          }}
-          onSelectBatchMode={(method) => {
-            if (!isLoggedIn) {
-              openLoginSurface();
-              return;
-            }
-            setBatchMode(true);
-            setCurrentPage(method);
-            applyStoredMethodUiState(method);
-            if (method === 'prompt_edit') {
-              setPromptEditMode('standard');
-            }
-          }}
+          activeMethod={currentMethod}
+          processingMethods={Object.keys(activeTasks) as ProcessingMethod[]}
+          navigationLocked={navigationLocked}
+          onGoHome={goHome}
+          onSelectMethod={selectMethod}
           onOpenPricingModal={() => setShowPricingModal(true)}
           onOpenCreditHistory={() => setShowCreditHistoryModal(true)}
           onOpenReferralModal={() => setShowReferralModal(true)}
@@ -1527,6 +1392,7 @@ function HomeContent() {
             }
           }}
           onLogout={() => {
+            goHome();
             clearAllPolling();
             clearPersistedProcessingTasks();
             setActiveTasks({});
@@ -1551,12 +1417,7 @@ function HomeContent() {
             clearAuthTokens();
             rememberMeRef.current = false;
           }}
-          onLogin={() => {
-            openLoginSurface();
-            setShowRegisterModal(false);
-          }}
           onRegister={() => {
-            console.log('page.tsx: onRegister called');
             setShowRegisterModal(true);
             setShowLoginModal(false);
           }}
@@ -1569,8 +1430,125 @@ function HomeContent() {
           accessToken={accessToken || undefined}
           historyRefreshToken={historyRefreshToken}
           hasAgentManagement={hasAgentManagement}
-        />
-      )}
+        >
+          {currentPage !== 'home' && (
+            <>
+              <ProcessingPage
+                key={currentPage}
+                method={currentPage}
+                imagePreview={imagePreview}
+                secondaryImagePreview={secondaryImagePreview}
+                processedImage={processedImage}
+                processedImageDisplay={processedImagePreview}
+                processedImageThumbnail={processedImageThumbnail}
+                comparisonOriginalImage={resultOriginalImage || imagePreview}
+                currentTaskId={currentTaskId || undefined}
+                isProcessing={isCurrentMethodProcessing || isCreatingTask || isPreparingUpload}
+                hasUploadedImage={Boolean(uploadedImage)}
+                onBack={goHome}
+                onOpenPricingModal={() => setShowPricingModal(true)}
+                navigationLocked={navigationLocked}
+                onProcessImage={handleProcessImage}
+                onDragOver={handleDragOver}
+                onDrop={handleDrop}
+                fileInputRef={fileInputRef}
+                secondaryFileInputRef={secondaryFileInputRef}
+                onFileInputChange={handleImageUpload}
+                onSecondaryFileInputChange={(event) => handleImageUpload(event, 'secondary')}
+                onSecondaryDragOver={handleDragOver}
+                onSecondaryDrop={(event) => handleDrop(event, 'secondary')}
+                onClearPrimaryImage={clearPrimaryImageSelection}
+                onClearSecondaryImage={clearSecondaryImageSelection}
+                errorMessage={errorMessage}
+                successMessage={successMessage}
+                accessToken={accessToken || undefined}
+                promptInstruction={promptInstruction}
+                onPromptInstructionChange={setPromptInstruction}
+                promptEditMode={promptEditMode}
+                onPromptEditModeChange={setPromptEditMode}
+                embroideryMode={embroideryMode}
+                onEmbroideryModeChange={(value) => {
+                  setEmbroideryMode(value);
+                  if (currentPage === 'embroidery') {
+                    setProcessedImage(null);
+                    setProcessedImagePreview(null);
+                    setProcessedImageThumbnail(null);
+                    setResultOriginalImage(null);
+                    setResultTaskId(null);
+                    setErrorMessage('');
+                    setSuccessMessage('');
+                  }
+                }}
+                patternType={patternType}
+                denimAspectRatio={denimAspectRatio}
+                onDenimAspectRatioChange={setDenimAspectRatio}
+                generalImageCount={generalImageCount}
+                onGeneralImageCountChange={setGeneralImageCount}
+                onPatternTypeChange={(value) => {
+                  setPatternType(value);
+                  if (currentPage === 'extract_pattern') {
+                    setProcessedImage(null);
+                    setProcessedImagePreview(null);
+                    setProcessedImageThumbnail(null);
+                    setResultOriginalImage(null);
+                    setResultTaskId(null);
+                    setErrorMessage('');
+                    setSuccessMessage('');
+                  }
+                }}
+                upscaleEngine={upscaleEngine}
+                onUpscaleEngineChange={setUpscaleEngine}
+                expandRatio={expandRatio}
+                onExpandRatioChange={setExpandRatio}
+                expandEdges={expandEdges}
+                onExpandEdgeChange={handleExpandEdgeChange}
+                expandPrompt={expandPrompt}
+                onExpandPromptChange={setExpandPrompt}
+                seamDirection={seamDirection}
+                onSeamDirectionChange={setSeamDirection}
+                seamFit={seamFit}
+                onSeamFitChange={setSeamFit}
+                denoise={similarDenoise}
+                onDenoiseChange={setSimilarDenoise}
+                historyRefreshToken={historyRefreshToken}
+                batchMode={batchMode}
+                onBatchModeChange={setBatchMode}
+              />
+
+              {/* Batch Processing Overlay */}
+              {batchMode && accessToken && (
+                <BatchProcessingWrapper
+                  method={currentPage}
+                  accessToken={accessToken}
+                  onBack={handleBatchModeClose}
+                  onHistoryRefresh={handleBatchHistoryRefresh}
+                  promptInstruction={promptInstruction}
+                  promptEditMode={promptEditMode}
+                  onPromptEditModeChange={setPromptEditMode}
+                  embroideryMode={embroideryMode}
+                  onEmbroideryModeChange={setEmbroideryMode}
+                  patternType={patternType}
+                  onPatternTypeChange={setPatternType}
+                  denimAspectRatio={denimAspectRatio}
+                  onDenimAspectRatioChange={setDenimAspectRatio}
+                  denimImageCount={denimImageCount}
+                  generalImageCount={generalImageCount}
+                  upscaleEngine={upscaleEngine}
+                  expandRatio={expandRatio}
+                  expandEdges={expandEdges}
+                  expandPrompt={expandPrompt}
+                  onExpandRatioChange={setExpandRatio}
+                  onExpandEdgeChange={handleExpandEdgeChange}
+                  onExpandPromptChange={setExpandPrompt}
+                  seamDirection={seamDirection}
+                  seamFit={seamFit}
+                  onSeamDirectionChange={setSeamDirection}
+                  onSeamFitChange={setSeamFit}
+                />
+              )}
+            </>
+          )}
+        </HomeView>
       </div>
 
       <DisclaimerBar />

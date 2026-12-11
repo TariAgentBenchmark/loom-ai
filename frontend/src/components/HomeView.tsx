@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import {
   Bell,
   Crown,
@@ -8,7 +8,8 @@ import {
   Gift,
   History,
   User,
-  Zap,
+  ChevronDown,
+  LayoutGrid,
   AlertTriangle,
   Menu,
   X,
@@ -16,10 +17,10 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { ProcessingMethod } from '../lib/processing';
+import { getProcessingMethodInfo, type ProcessingMethod } from '../lib/processing';
 import HistoryList from './HistoryList';
 import ImagePreview from './ImagePreview';
-import { HistoryTask, type CreditBalanceResponse, getNotifications, markNotificationRead, markAllNotificationsRead } from '../lib/api';
+import { HistoryTask, type CreditBalanceResponse, getNotifications, markAllNotificationsRead } from '../lib/api';
 
 type MembershipTag = 'free' | 'basic' | 'premium' | 'enterprise' | string | undefined;
 
@@ -29,16 +30,20 @@ type AccountSummary = {
   totalProcessed?: number;
   nickname?: string;
   membershipType?: MembershipTag;
+  isTestUser?: boolean;
 };
 
 interface HomeViewProps {
   onSelectMethod: (method: ProcessingMethod) => void;
-  onSelectBatchMode?: (method: ProcessingMethod) => void;
+  onGoHome: () => void;
+  activeMethod: ProcessingMethod | null;
+  processingMethods?: ReadonlyArray<ProcessingMethod>;
+  navigationLocked?: boolean;
+  children?: React.ReactNode;
   onOpenPricingModal: () => void;
   onOpenCreditHistory: () => void;
   onOpenReferralModal?: () => void;
   onLogout?: () => void;
-  onLogin: () => void;
   onRegister?: () => void;
   onOpenAgentManager?: () => void;
   isLoggedIn: boolean;
@@ -51,6 +56,12 @@ interface HomeViewProps {
   historyRefreshToken?: number;
   hasAgentManagement?: boolean;
 }
+
+export const WORKSPACE_TOOLS = [
+  'extract_pattern', 'prompt_edit', 'style', 'similar_image',
+  'watermark_removal', 'noise_removal', 'embroidery', 'flat_to_3d',
+  'upscale', 'expand_image', 'seamless_loop',
+] as const satisfies ReadonlyArray<ProcessingMethod>;
 
 const formatNumber = (value: number | undefined, fallback: string, fractionDigits = 0) =>
   typeof value === 'number'
@@ -77,11 +88,15 @@ const membershipLabel = (membershipType: MembershipTag) => {
 
 const HomeView: React.FC<HomeViewProps> = ({
   onSelectMethod,
+  onGoHome,
+  activeMethod,
+  processingMethods = [],
+  navigationLocked = false,
+  children,
   onOpenPricingModal,
   onOpenCreditHistory,
   onOpenReferralModal,
   onLogout,
-  onLogin,
   onRegister,
   onOpenAgentManager,
   isLoggedIn,
@@ -95,6 +110,13 @@ const HomeView: React.FC<HomeViewProps> = ({
   hasAgentManagement = false,
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarId = useId();
+  const accountId = useId();
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const sidebarCloseRef = useRef<HTMLButtonElement>(null);
+  const accountToggleRef = useRef<HTMLButtonElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
+  const previousMethod = useRef(activeMethod);
   const [showHistory, setShowHistory] = useState(false);
   const [selectedTask, setSelectedTask] = useState<HistoryTask | null>(null);
   const [showBatchDownload, setShowBatchDownload] = useState(false);
@@ -114,28 +136,60 @@ const HomeView: React.FC<HomeViewProps> = ({
   const monthlyUsageText = isLoggedIn
     ? `本月已使用 ${monthlySpentLabel} 积分`
     : '登录后可查看本月积分使用情况';
-  const handleOpenCreditUsage = () => {
-    if (isLoggedIn) {
-      onOpenCreditHistory();
-      setSidebarOpen(false);
-      return;
-    }
-    onOpenLoginModal();
-    setSidebarOpen(false);
+  const openAccountAction = (action: () => void) => {
+    setShowUserMenu(false);
+    action();
   };
 
-  // 打开任意全屏弹窗时锁定页面滚动，避免背景跟随滚动
+  const closeSidebar = () => {
+    setSidebarOpen(false);
+    sidebarToggleRef.current?.focus();
+  };
+
   useEffect(() => {
-    const modalOpen = showBatchDownload || showHistory;
-    if (modalOpen) {
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      return () => {
-        document.body.style.overflow = originalOverflow;
-      };
-    }
-    return undefined;
-  }, [showBatchDownload, showHistory]);
+    if (sidebarOpen) sidebarCloseRef.current?.focus();
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        sidebarToggleRef.current?.focus();
+      } else if (showUserMenu) {
+        setShowUserMenu(false);
+        accountToggleRef.current?.focus();
+      } else if (showNotifications) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [sidebarOpen, showUserMenu, showNotifications]);
+
+  useEffect(() => {
+    if (previousMethod.current === activeMethod) return;
+    previousMethod.current = activeMethod;
+    if (workspaceRef.current) workspaceRef.current.scrollTop = 0;
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  }, [activeMethod]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = (event: MediaQueryListEvent) => {
+      if (event.matches) setSidebarOpen(false);
+    };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, [sidebarOpen]);
+
+  // 打开全屏层时锁定页面滚动。
+  useEffect(() => {
+    if (!showBatchDownload && !showHistory && !showWechatModal && !sidebarOpen) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [showBatchDownload, showHistory, showWechatModal, sidebarOpen]);
 
   // 获取通知
   useEffect(() => {
@@ -153,17 +207,6 @@ const HomeView: React.FC<HomeViewProps> = ({
       setUnreadCount(0);
     }
   }, [isLoggedIn, accessToken]);
-
-  const handleLogout = () => {
-    if (onLogout) {
-      onLogout();
-    }
-  };
-
-  const handleBatchDownload = () => {
-    setShowBatchDownload(true);
-    setSidebarOpen(false);
-  };
 
   const handleNotificationClick = async () => {
     if (!showNotifications && unreadCount > 0 && accessToken) {
@@ -190,13 +233,10 @@ const HomeView: React.FC<HomeViewProps> = ({
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Element;
-      if (
-        !target.closest('.notification-menu') &&
-        !target.closest('.notification-menu-panel') &&
-        !target.closest('.user-menu') &&
-        !target.closest('.user-menu-panel')
-      ) {
+      if (!target.closest('.notification-menu, .notification-menu-panel')) {
         setShowNotifications(false);
+      }
+      if (!target.closest('.user-menu')) {
         setShowUserMenu(false);
       }
     };
@@ -207,23 +247,139 @@ const HomeView: React.FC<HomeViewProps> = ({
     };
   }, []);
 
+  const accountActions = [
+    { label: '充值积分', icon: Crown, action: onOpenPricingModal },
+    { label: '积分明细', icon: User, action: onOpenCreditHistory },
+    { label: '查看历史', icon: History, action: () => setShowHistory(true) },
+    { label: '批量下载', icon: Download, action: () => setShowBatchDownload(true) },
+    ...(hasAgentManagement && onOpenAgentManager
+      ? [{ label: '代理管理', icon: ShieldCheck, action: onOpenAgentManager }]
+      : []),
+    ...(onOpenReferralModal ? [{ label: '我的邀请', icon: Gift, action: onOpenReferralModal }] : []),
+  ];
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm">
-        <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4">
-          <div className="flex items-center space-x-3 md:space-x-4">
+    <div className="min-h-dvh bg-gray-50 lg:flex lg:h-dvh lg:flex-col">
+      <header className="sticky top-0 z-30 shrink-0 border-b border-gray-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between gap-2 px-2 py-3 sm:px-4 lg:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="md:hidden text-gray-500 hover:text-gray-700"
+              type="button"
+              ref={sidebarToggleRef}
+              onClick={() => {
+                setSidebarOpen(true);
+                setShowUserMenu(false);
+                setShowNotifications(false);
+              }}
+              aria-label="打开工具菜单"
+              aria-expanded={sidebarOpen}
+              aria-controls={sidebarId}
+              className="inline-flex shrink-0 items-center rounded-lg p-2 text-gray-600 hover:bg-gray-100 lg:hidden"
             >
-              {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
-            <div className="flex items-center space-x-2 md:space-x-3">
-              <img src="/optimized/logo.webp" alt="Logo" className="h-11 md:h-14" style={{ margin: '0' }} />
+            <button
+              type="button"
+              onClick={onGoHome}
+              aria-label="图云首页"
+              disabled={navigationLocked}
+              className="hidden shrink-0 rounded-lg focus-visible:outline focus-visible:outline-blue-500 sm:block disabled:opacity-50"
+            >
+              <img src="/optimized/logo.webp" alt="" className="h-10 w-auto lg:h-12" />
+            </button>
+
+            <div className="user-menu relative min-w-0">
+              <button
+                type="button"
+                ref={accountToggleRef}
+                onClick={handleUserClick}
+                aria-expanded={showUserMenu}
+                aria-controls={accountId}
+                className="flex max-w-full items-center gap-1.5 rounded-lg border border-blue-100 bg-blue-50 px-2 py-1 text-left hover:bg-blue-100 focus-visible:outline focus-visible:outline-blue-500 sm:px-3"
+              >
+                <User className="hidden h-4 w-4 shrink-0 text-blue-500 sm:block" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block whitespace-nowrap text-xs font-semibold text-gray-800 sm:text-sm">我的账户</span>
+                  <span className="block max-w-[7rem] truncate whitespace-nowrap text-xs tabular-nums text-blue-700 sm:max-w-[12rem]" title={`剩余积分 ${creditsLabel}`}>
+                    <span className="sr-only">剩余积分 </span>{creditsLabel} 积分
+                  </span>
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-gray-500" aria-hidden="true" />
+              </button>
+              {showUserMenu && (
+                <section
+                  id={accountId}
+                  aria-label="账户详情"
+                  className="fixed inset-x-2 top-16 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2 sm:w-80"
+                >
+                  <div className="border-b border-gray-100 p-4">
+                    {isLoggedIn && (
+                      <div className="mb-3 flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-gray-900">{accountSummary?.nickname || '用户'}</span>
+                        <span className="text-xs text-blue-600">{membershipLabel(accountSummary?.membershipType)}</span>
+                        {accountSummary?.isTestUser && <span className="text-xs text-purple-600">测试用户</span>}
+                      </div>
+                    )}
+                    <div className="rounded-lg bg-blue-50 p-3">
+                      <div className="text-xs text-gray-600">剩余积分</div>
+                      <div className="break-all text-lg font-bold tabular-nums text-blue-700">{creditsLabel}</div>
+                      <div className="mt-1 text-xs text-gray-600">{monthlyUsageText}</div>
+                    </div>
+                    {isLoggedIn && (
+                      <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                        <div className="rounded-lg bg-gray-50 p-2 text-center">
+                          <div className="font-semibold">{monthlyLabel}</div>
+                          <div className="text-xs text-gray-500">本月处理</div>
+                        </div>
+                        <div className="rounded-lg bg-gray-50 p-2 text-center">
+                          <div className="font-semibold">{totalLabel}</div>
+                          <div className="text-xs text-gray-500">总计处理</div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {isLoggedIn ? (
+                    <div className="p-2">
+                      {accountActions.map(({ label, icon: Icon, action }) => (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => openAccountAction(action)}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
+                        >
+                          <Icon className="h-4 w-4" aria-hidden="true" />
+                          {label}
+                        </button>
+                      ))}
+                      {onLogout && (
+                        <button
+                          type="button"
+                          onClick={() => openAccountAction(onLogout)}
+                          disabled={navigationLocked}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                          退出登录
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-3">
+                      <button
+                        type="button"
+                        onClick={() => openAccountAction(onOpenLoginModal)}
+                        className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                      >
+                        去登录
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center space-x-2 md:space-x-4">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <a
               href="https://jcnra80wsnt6.feishu.cn/wiki/Z3gyw5r6IiauObkUyo5cIaShniA?from=from_copylink"
               target="_blank"
@@ -235,12 +391,13 @@ const HomeView: React.FC<HomeViewProps> = ({
             </a>
             <button
               onClick={() => setShowWechatModal(true)}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 md:px-4 md:py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs md:text-sm font-medium transition-all shadow-sm"
+              aria-label="微信扫码"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-green-500 px-2 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-green-600 sm:px-3 lg:text-sm"
             >
-              <MessageCircle className="h-4 w-4" />
-              <span>微信扫码</span>
+              <MessageCircle className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">微信扫码</span>
             </button>
-            <div className="hidden md:inline-flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1.5 text-[11px] font-semibold shadow-sm">
+            <div className="hidden xl:inline-flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1.5 text-[11px] font-semibold shadow-sm">
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               <span className="leading-tight">加管理员微信</span>
               <span className="text-[10px] font-medium bg-white/70 px-2 py-0.5 rounded-lg tracking-wide text-amber-700">
@@ -258,23 +415,12 @@ const HomeView: React.FC<HomeViewProps> = ({
 
             {isLoggedIn ? (
               <>
-                {accountSummary?.nickname && (
-                  <span className="hidden sm:block text-sm text-gray-600">你好，{accountSummary.nickname}</span>
-                )}
-                {membershipLabel(accountSummary?.membershipType) && (
-                  <span className="hidden sm:block text-xs text-blue-500 bg-blue-100 px-2 py-1 rounded-full">
-                    {membershipLabel(accountSummary?.membershipType)}
-                  </span>
-                )}
-                {(accountSummary as any)?.isTestUser && (
-                  <span className="hidden sm:block text-xs text-purple-600 bg-purple-100 px-2 py-1 rounded-full">
-                    测试用户
-                  </span>
-                )}
                 <div className="flex items-center space-x-2 relative">
                   <div className="notification-menu">
                     <button
                       onClick={handleNotificationClick}
+                      aria-label="通知"
+                      aria-expanded={showNotifications}
                       className="relative p-1 text-gray-600 hover:text-gray-900 transition"
                     >
                       <Bell className="h-4 w-4 md:h-5 md:w-5" />
@@ -285,18 +431,9 @@ const HomeView: React.FC<HomeViewProps> = ({
                       )}
                     </button>
                   </div>
-                  <div className="user-menu">
-                    <button
-                      onClick={handleUserClick}
-                      className="p-1 text-gray-600 hover:text-gray-900 transition"
-                    >
-                      <User className="h-4 w-4 md:h-5 md:w-5" />
-                    </button>
-                  </div>
-
                   {/* 通知下拉菜单 */}
                   {showNotifications && (
-                    <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-lg shadow-lg border border-gray-200 z-50 notification-menu-panel">
+                    <div className="notification-menu-panel fixed inset-x-2 top-16 rounded-lg border border-gray-200 bg-white shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80">
                       <div className="p-4 border-b border-gray-200">
                         <h3 className="text-lg font-semibold text-gray-900">通知</h3>
                       </div>
@@ -348,99 +485,7 @@ const HomeView: React.FC<HomeViewProps> = ({
                     </div>
                   )}
 
-                  {/* 用户菜单下拉 */}
-                  {showUserMenu && (
-                    <div className="absolute right-0 top-full mt-2 w-56 bg-white rounded-lg shadow-lg border border-gray-200 z-50 user-menu-panel">
-                      <div className="p-4 border-b border-gray-200">
-                        <p className="text-sm font-medium text-gray-900">
-                          {accountSummary?.nickname || '用户'}
-                        </p>
-                        <p className="text-xs text-gray-500">
-                          {membershipLabel(accountSummary?.membershipType)}
-                        </p>
-                      </div>
-                      <div className="py-2">
-                        <button
-                          onClick={() => {
-                            setShowUserMenu(false);
-                            setShowHistory(true);
-                          }}
-                          className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                        >
-                          <History className="h-4 w-4" />
-                          <span>历史记录</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            setShowUserMenu(false);
-                            handleBatchDownload();
-                          }}
-                          className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                        >
-                          <Download className="h-4 w-4" />
-                          <span>批量下载</span>
-                        </button>
-                        {hasAgentManagement && onOpenAgentManager && (
-                          <button
-                            onClick={() => {
-                              setShowUserMenu(false);
-                              onOpenAgentManager();
-                            }}
-                            className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                          >
-                            <ShieldCheck className="h-4 w-4" />
-                            <span>代理管理</span>
-                          </button>
-                        )}
-                        {isLoggedIn && onOpenReferralModal && (
-                          <button
-                            onClick={() => {
-                              setShowUserMenu(false);
-                              onOpenReferralModal();
-                            }}
-                            className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                          >
-                            <Gift className="h-4 w-4" />
-                            <span>我的邀请</span>
-                          </button>
-                        )}
-                        {isLoggedIn && (
-                          <button
-                            onClick={() => {
-                              setShowUserMenu(false);
-                              onOpenCreditHistory();
-                            }}
-                            className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                          >
-                            <Crown className="h-4 w-4" />
-                            <span>积分明细</span>
-                          </button>
-                        )}
-                        <hr className="my-2" />
-                        {onLogout && (
-                          <button
-                            onClick={() => {
-                              setShowUserMenu(false);
-                              onLogout();
-                            }}
-                            className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                          >
-                            <X className="h-4 w-4" />
-                            <span>退出登录</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
                 </div>
-                {onLogout && (
-                  <button
-                    onClick={onLogout}
-                    className="hidden md:block text-sm text-gray-500 hover:text-gray-700 transition"
-                  >
-                    退出登录
-                  </button>
-                )}
               </>
             ) : (
               <div className="flex items-center space-x-2 md:space-x-3">
@@ -453,10 +498,7 @@ const HomeView: React.FC<HomeViewProps> = ({
                 </button>
                 {onRegister && (
                   <button
-                    onClick={() => {
-                      console.log('HomeView: Register button clicked');
-                      onRegister();
-                    }}
+                    onClick={onRegister}
                     disabled={isAuthenticating}
                     className="flex items-center justify-center rounded-lg bg-blue-500 hover:bg-blue-600 px-3 py-1.5 md:px-4 md:py-2 text-xs md:text-sm font-medium text-white transition disabled:bg-gray-400"
                   >
@@ -475,439 +517,98 @@ const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </header>
 
-      {/* 移动端侧边栏 */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-40 md:hidden">
-          <div
-            className="fixed inset-0 bg-gray-600 bg-opacity-75"
-            onClick={() => setSidebarOpen(false)}
-          />
-          <div className="fixed inset-y-0 left-0 flex w-64 flex-col bg-white">
-            <div className="flex items-center justify-between p-4 border-b">
-              <h2 className="text-lg font-semibold text-gray-900">菜单</h2>
-              <button
-                onClick={() => setSidebarOpen(false)}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 space-y-6">
-              <section>
-                <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center">
-                  <User className="h-4 w-4 text-blue-500 mr-2" />
-                  我的账户
-                </h3>
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={handleOpenCreditUsage}
-                    className="w-full rounded-lg bg-gradient-to-r from-blue-50 to-indigo-50 p-3 text-left transition hover:from-blue-100 hover:to-indigo-100 focus:outline-none focus:ring-2 focus:ring-blue-200"
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs text-gray-600">剩余积分</span>
-                      <span className="text-base font-bold text-blue-600">{creditsLabel}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-gray-500 mt-1">
-                      <span>{monthlyUsageText}</span>
-                      <span className="font-medium text-blue-600">{isLoggedIn ? '查看明细' : '去登录'}</span>
-                    </div>
-                  </button>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-gray-50 rounded-lg p-2 text-center">
-                      <div className="text-base font-bold text-gray-900">{monthlyLabel}</div>
-                      <div className="text-xs text-gray-500">本月处理</div>
-                    </div>
-                    <div className="bg-gray-50 rounded-lg p-2 text-center">
-                      <div className="text-base font-bold text-gray-900">{totalLabel}</div>
-                      <div className="text-xs text-gray-500">总计处理</div>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section>
-                <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center">
-                  <Zap className="h-4 w-4 text-yellow-500 mr-2" />
-                  快捷操作
-                </h3>
-                <div className="space-y-2">
-                  {isLoggedIn && (
-                    <button
-                      onClick={() => {
-                        onOpenPricingModal();
-                        setSidebarOpen(false);
-                      }}
-                      className="w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white p-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center space-x-2"
-                    >
-                      <Crown className="h-3 w-3" />
-                      <span>充值积分</span>
-                    </button>
-                  )}
-                  <button
-                    onClick={() => {
-                      setShowHistory(true);
-                      setSidebarOpen(false);
-                    }}
-                    className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center space-x-2"
-                  >
-                    <History className="h-3 w-3" />
-                    <span>查看历史</span>
-                  </button>
-                  {hasAgentManagement && onOpenAgentManager && (
-                    <button
-                      onClick={() => {
-                        onOpenAgentManager();
-                        setSidebarOpen(false);
-                      }}
-                      className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center space-x-2"
-                    >
-                      <ShieldCheck className="h-3 w-3" />
-                      <span>代理管理</span>
-                    </button>
-                  )}
-                  {isLoggedIn && onOpenReferralModal && (
-                    <button
-                      onClick={() => {
-                        onOpenReferralModal();
-                        setSidebarOpen(false);
-                      }}
-                      className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center space-x-2"
-                    >
-                      <Gift className="h-3 w-3" />
-                      <span>我的邀请</span>
-                    </button>
-                  )}
-                  <button
-                    onClick={handleBatchDownload}
-                    className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 rounded-lg text-xs font-medium transition-all flex items-center justify-center space-x-2"
-                  >
-                    <Download className="h-3 w-3" />
-                    <span>批量下载</span>
-                  </button>
-                </div>
-              </section>
-
-              {isLoggedIn && onLogout && (
-                <button
-                  onClick={() => {
-                    onLogout();
-                    setSidebarOpen(false);
-                  }}
-                  className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 rounded-lg text-xs font-medium transition-all"
-                >
-                  退出登录
-                </button>
-              )}
-            </div>
+      <div className="flex min-h-0 flex-1">
+        {sidebarOpen && (
+          <div className="fixed inset-0 z-40 bg-gray-900/50 lg:hidden" onClick={closeSidebar} aria-hidden="true" />
+        )}
+        <aside
+          id={sidebarId}
+          aria-label="工具栏"
+          className={`${sidebarOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] shrink-0 flex-col border-r border-gray-200 bg-white lg:static lg:z-auto lg:flex lg:w-44 xl:w-48`}
+        >
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+            <h2 className="text-sm font-semibold text-gray-900">AI 工具</h2>
+            <button
+              type="button"
+              ref={sidebarCloseRef}
+              onClick={closeSidebar}
+              aria-label="关闭工具菜单"
+              className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 lg:hidden"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
           </div>
-        </div>
-      )}
-
-      <div className="flex flex-col md:flex-row items-start">
-        <aside className="hidden md:block w-full md:w-64 bg-white border-r border-gray-200 p-4 md:p-6 space-y-6 md:space-y-8 order-2 md:order-1 flex flex-col sticky top-[73px] h-[calc(100vh-73px)] overflow-y-auto">
-          <section>
-            <h3 className="text-base md:text-lg font-bold text-gray-900 mb-3 md:mb-4 flex items-center">
-              <User className="h-4 w-4 md:h-5 md:w-5 text-blue-500 mr-2" />
-              我的账户
-            </h3>
-            <div className="space-y-3">
-              <button
-                type="button"
-                onClick={handleOpenCreditUsage}
-                className="w-full rounded-lg bg-gradient-to-r from-blue-50 to-indigo-50 p-3 text-left transition hover:from-blue-100 hover:to-indigo-100 focus:outline-none focus:ring-2 focus:ring-blue-200 md:p-4"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs md:text-sm text-gray-600">剩余积分</span>
-                  <span className="text-base md:text-lg font-bold text-blue-600">{creditsLabel}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs text-gray-500 mt-1">
-                  <span>{monthlyUsageText}</span>
-                  <span className="font-medium text-blue-600">{isLoggedIn ? '查看明细' : '去登录'}</span>
-                </div>
-              </button>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-gray-50 rounded-lg p-2 md:p-3 text-center">
-                  <div className="text-base md:text-lg font-bold text-gray-900">{monthlyLabel}</div>
-                  <div className="text-xs text-gray-500">本月处理</div>
-                </div>
-                <div className="bg-gray-50 rounded-lg p-2 md:p-3 text-center">
-                  <div className="text-base md:text-lg font-bold text-gray-900">{totalLabel}</div>
-                  <div className="text-xs text-gray-500">总计处理</div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section>
-            <h3 className="text-base md:text-lg font-bold text-gray-900 mb-3 md:mb-4 flex items-center">
-              <Zap className="h-4 w-4 md:h-5 md:w-5 text-yellow-500 mr-2" />
-              快捷操作
-            </h3>
-            <div className="space-y-2">
-              {isLoggedIn && (
+          <nav aria-label="AI 工具" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 py-2">
+            <button
+              type="button"
+              onClick={() => {
+                onGoHome();
+                closeSidebar();
+              }}
+              disabled={navigationLocked}
+              aria-current={activeMethod === null ? 'page' : undefined}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700 disabled:opacity-50"
+            >
+              <LayoutGrid className="h-5 w-5 shrink-0" aria-hidden="true" />
+              工具首页
+            </button>
+            {WORKSPACE_TOOLS.map((method) => {
+              const { icon, title } = getProcessingMethodInfo(method);
+              const isProcessing = processingMethods.includes(method);
+              return (
                 <button
-                  onClick={onOpenPricingModal}
-                  className="w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white p-2 md:p-3 rounded-lg text-xs md:text-sm font-medium transition-all flex items-center justify-center space-x-2"
+                  key={method}
+                  type="button"
+                  onClick={() => {
+                    onSelectMethod(method);
+                    closeSidebar();
+                  }}
+                  disabled={navigationLocked}
+                  aria-current={activeMethod === method ? 'page' : undefined}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700 disabled:opacity-50"
                 >
-                  <Crown className="h-3 w-3 md:h-4 md:w-4" />
-                  <span>充值积分</span>
+                  <img src={icon} alt="" className="h-5 w-5 shrink-0 rounded object-contain" />
+                  <span>{title}</span>
+                  {isProcessing && (
+                    <span className="ml-auto shrink-0 rounded bg-amber-50 px-1 text-[10px] text-amber-800">处理中</span>
+                  )}
                 </button>
-              )}
-              <button
-                onClick={() => setShowHistory(true)}
-                className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 md:p-3 rounded-lg text-xs md:text-sm font-medium transition-all flex items-center justify-center space-x-2"
-              >
-                <History className="h-3 w-3 md:h-4 md:w-4" />
-                <span>查看历史</span>
-              </button>
-              {hasAgentManagement && onOpenAgentManager && (
-                <button
-                  onClick={onOpenAgentManager}
-                  className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 md:p-3 rounded-lg text-xs md:text-sm font-medium transition-all flex items-center justify-center space-x-2"
-                >
-                  <ShieldCheck className="h-3 w-3 md:h-4 md:w-4" />
-                  <span>代理管理</span>
-                </button>
-              )}
-              {isLoggedIn && onOpenReferralModal && (
-                <button
-                  onClick={onOpenReferralModal}
-                  className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 md:p-3 rounded-lg text-xs md:text-sm font-medium transition-all flex items-center justify-center space-x-2"
-                >
-                  <Gift className="h-3 w-3 md:h-4 md:w-4" />
-                  <span>我的邀请</span>
-                </button>
-              )}
-              <button
-                onClick={handleBatchDownload}
-                className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 p-2 md:p-3 rounded-lg text-xs md:text-sm font-medium transition-all flex items-center justify-center space-x-2"
-              >
-                <Download className="h-3 w-3 md:h-4 md:w-4" />
-                <span>批量下载</span>
-              </button>
-            </div>
-          </section>
-
-          <section>
-            <h3 className="text-base md:text-lg font-bold text-gray-900 mb-3 md:mb-4 flex items-center">
-              <span className="h-4 w-4 md:h-5 md:w-5 mr-2">💡</span>
-              使用技巧
-            </h3>
-            <div className="space-y-3">
-              <div className="bg-green-50 border border-green-200 rounded-lg p-2 md:p-3">
-                <div className="text-xs md:text-sm font-medium text-green-800 mb-1">🎯 最佳效果</div>
-                <div className="text-xs text-green-700">图片分辨率建议在1024-2048px之间</div>
-              </div>
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-2 md:p-3">
-                <div className="text-xs md:text-sm font-medium text-blue-800 mb-1">⚡ 处理速度</div>
-                <div className="text-xs text-blue-700">会员用户享受优先处理队列</div>
-              </div>
-            </div>
-          </section>
-
+              );
+            })}
+          </nav>
         </aside>
 
-        <main className="flex-1 p-4 md:p-8 order-1 md:order-2">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-8">
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('extract_pattern')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-rose-50 to-pink-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI提取花型.webp" alt="提取花型" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
+        <main ref={workspaceRef} className="min-w-0 flex-1 lg:overflow-y-auto">
+          {children ?? (
+            <section className="mx-auto max-w-4xl px-5 py-10 sm:px-10 lg:py-16">
+              <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-6 shadow-sm sm:p-10">
+                <div className="mb-4 inline-flex rounded-xl bg-blue-100 p-3 text-blue-600">
+                  <Sparkles className="h-6 w-6" aria-hidden="true" />
                 </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI提取花型</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  自动提取图案并赋予高清增强效果，帮助您快速获取可用的花型素材。
+                <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">图云 AI 工具台</h1>
+                <p className="mt-3 text-sm leading-6 text-gray-600 sm:text-base">
+                  从工具菜单选择需要的功能，上传图片即可开始处理。
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(true)}
+                  className="mt-5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 lg:hidden"
+                >
+                  选择工具
+                </button>
               </div>
-              <div className="mt-auto bg-gradient-to-r from-rose-500 to-pink-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-rose-600 hover:to-pink-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('prompt_edit')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI用嘴改图.webp" alt="用嘴改图" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                  <h2 className="text-sm font-semibold text-gray-900">图片建议</h2>
+                  <p className="mt-1 text-sm text-gray-600">建议使用清晰的原图，分辨率在 1024–2048 像素之间。</p>
                 </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI用嘴改图</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  上传图片并输入一句中文指令，AI即可帮你快速完成改图，适合服装电商等使用场景。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-blue-500 to-indigo-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-blue-600 hover:to-indigo-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('style')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-purple-50 to-pink-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI矢量化转SVG.webp" alt="矢量化" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
+                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                  <h2 className="text-sm font-semibold text-gray-900">账户与记录</h2>
+                  <p className="mt-1 text-sm text-gray-600">在顶部「我的账户」查看积分明细、历史记录及批量下载。</p>
                 </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI矢量化</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  使用AI一键将图片变成矢量图，线条清晰，图片还原。助力您的产品设计。
-                </p>
               </div>
-              <div className="mt-auto bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-purple-600 hover:to-pink-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('similar_image')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-teal-50 to-emerald-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI智能去水印.webp" alt="AI相似图" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
-                </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI相似图</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  上传参考图，一键生成风格/构图相近的相似图，快速收集灵感并辅助选款。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-teal-500 to-emerald-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-teal-600 hover:to-emerald-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('watermark_removal')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-cyan-50 to-blue-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI智能去水印.webp" alt="智能去水印" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
-                </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI智能去水印</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  一键去水印。不管是顽固的文字水印、半透明logo水印，都能快捷去除。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-cyan-500 to-blue-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-cyan-600 hover:to-blue-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('noise_removal')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-amber-50 to-yellow-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/进一步处理.webp" alt="布纹去噪" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
-                </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI布纹去噪</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  使用AI快速的去除图片中的噪点、布纹。还可用于对模糊矢量花的高清重绘。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-amber-500 to-yellow-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-amber-600 hover:to-yellow-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('embroidery')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-red-50 to-pink-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI毛线刺绣增强.webp" alt="AI刺绣" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
-                </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI刺绣</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  使用AI技术进行刺绣增强，支持4K超高清输出，提供更真实的质感和精细的针脚效果。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-red-500 to-pink-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-red-600 hover:to-pink-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('flat_to_3d')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-indigo-50 to-blue-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI提取花型.webp" alt="AI平面转3D" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
-                </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI平面转3D</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  将平面图案快速转换为立体效果，自动生成鲜艳色彩与精致细节，让作品更具空间感与展示力。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-indigo-500 to-blue-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-indigo-600 hover:to-blue-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('upscale')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-green-50 to-emerald-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI布纹去噪.webp" alt="AI高清" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
-                </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI高清</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  双引擎高清放大，通用1注重稳定还原，通用2强化锐度与纹理，兼顾模糊图与高清素材。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-green-500 to-emerald-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-green-600 hover:to-emerald-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('expand_image')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-sky-50 to-blue-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI智能去水印.webp" alt="AI扩图" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
-                </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI扩图</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  智能延展图片边缘，自动补充背景与细节，适合海报、主图和尺寸适配场景。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-sky-500 to-blue-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-sky-600 hover:to-blue-600 transition-all">
-                立即使用
-              </div>
-            </div>
-
-            <div
-              className="relative flex flex-col h-full bg-white rounded-xl md:rounded-2xl border border-gray-200 p-4 md:p-8 hover:shadow-xl transition-all hover:scale-105 cursor-pointer group"
-              onClick={() => onSelectMethod('seamless_loop')}
-            >
-              <div className="text-center mb-4 md:mb-6 flex-1">
-                <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-xl md:rounded-2xl bg-gradient-to-br from-lime-50 to-green-50 shadow-lg mx-auto mb-3 md:mb-4 group-hover:shadow-xl transition-all">
-                  <img src="/optimized/AI提取花型.webp" alt="AI接循环" className="h-10 w-10 md:h-12 md:w-12 object-contain" />
-                </div>
-                <h4 className="text-lg md:text-xl font-bold text-gray-900 mb-2 md:mb-3">AI接循环</h4>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  将花型快速转换为可无缝平铺的循环图案，同时生成网格预览，省心对接打样需求。
-                </p>
-              </div>
-              <div className="mt-auto bg-gradient-to-r from-lime-500 to-green-500 text-white py-2 px-4 md:py-3 md:px-6 rounded-lg md:rounded-xl text-center font-medium hover:from-lime-600 hover:to-green-600 transition-all">
-                立即使用
-              </div>
-            </div>
-          </div>
+            </section>
+          )}
         </main>
       </div>
 
