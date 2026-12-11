@@ -579,7 +579,7 @@ const HomeView: React.FC<HomeViewProps> = ({
         </aside>
 
         <main ref={workspaceRef} className="min-w-0 flex-1 lg:overflow-y-auto">
-          {children ?? (
+          {activeMethod ? children : (
             <section className="mx-auto max-w-4xl px-5 py-10 sm:px-10 lg:py-16">
               <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-6 shadow-sm sm:p-10">
                 <div className="mb-4 inline-flex rounded-xl bg-blue-100 p-3 text-blue-600">

@@ -32,7 +32,8 @@ const createProps = () => ({
 describe('workspace layout', () => {
   it('lists each existing tool once, on the home view and inside an active tool', () => {
     const props = createProps();
-    const { rerender } = render(<HomeView {...props} />);
+    const { rerender } = render(<HomeView {...props}>{false}</HomeView>);
+    expect(screen.getByRole('heading', { name: '图云 AI 工具台' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'AI 工具' });
     expect(within(nav).getAllByRole('button')).toHaveLength(Object.keys(processingMethodInfo).length + 1);
     expect(within(nav).getByRole('button', { name: '工具首页' })).toHaveAttribute('aria-current', 'page');
