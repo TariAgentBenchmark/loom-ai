@@ -17,6 +17,7 @@ export const TUZI_PROMPT_EDIT_MODES = ["tuzi_banana_2k", "tuzi_banana_4k", "tuzi
 export type TuziPromptEditMode = typeof TUZI_PROMPT_EDIT_MODES[number];
 export type PromptEditMode = "standard" | "pro_4k" | "seedream_pro" | TuziPromptEditMode;
 export type PromptEditApiModel = Exclude<PromptEditMode, "standard"> | "new" | "original";
+export type PromptEditPreset = "seamless_fill" | "remove_background";
 
 export const isTuziPromptEditMode = (mode: PromptEditMode): mode is TuziPromptEditMode =>
   TUZI_PROMPT_EDIT_MODES.some((value) => value === mode);

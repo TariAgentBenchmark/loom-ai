@@ -25,7 +25,9 @@ from app.models.membership_package import (
 )
 from app.models.user import User
 from app.services.credit_math import multiply, to_decimal, to_float
-from app.services.service_pricing import DERIVED_PRICES, resolve_pricing_target
+from app.services.service_pricing import DERIVED_PRICE_SOURCES, resolve_pricing_target
+
+PriceVariantMap = dict[tuple[str, str], ServicePriceVariant]
 
 
 class MembershipService:
@@ -82,6 +84,60 @@ class MembershipService:
             "updated_at": variant.updated_at.isoformat()
             if variant.updated_at
             else None,
+        }
+
+    @staticmethod
+    def _effective_variant_price(
+        parent_key: str, variant_key: str, base_price: Decimal, variants: PriceVariantMap,
+    ) -> Decimal:
+        variant = variants.get((parent_key, variant_key))
+        if variant and variant.active and variant.price_credits is not None:
+            return to_decimal(variant.price_credits)
+
+        rule = DERIVED_PRICE_SOURCES.get((parent_key, variant_key))
+        if not rule:
+            return to_decimal(base_price)
+        source_key, multiplier = rule
+        source = variants.get((parent_key, source_key))
+        source_price = (
+            source.price_credits
+            if source and source.active and source.price_credits is not None
+            else base_price
+        )
+        return multiply(source_price, multiplier)
+
+    @staticmethod
+    def _get_price_variants(db: Session, parent_key: str, variant_key: str) -> PriceVariantMap:
+        keys = {variant_key}
+        rule = DERIVED_PRICE_SOURCES.get((parent_key, variant_key))
+        if rule:
+            keys.add(rule[0])
+        variants = (
+            db.query(ServicePriceVariant)
+            .filter(
+                ServicePriceVariant.parent_service_key == parent_key,
+                ServicePriceVariant.variant_key.in_(keys),
+            )
+            .all()
+        )
+        return {(v.parent_service_key, v.variant_key): v for v in variants}
+
+    def _serialize_admin_variant(
+        self, variant: ServicePriceVariant, parent_service: ServicePrice, variant_map: PriceVariantMap,
+    ) -> Dict[str, Any]:
+        parent_key, variant_key = variant.parent_service_key, variant.variant_key
+        effective_price = self._effective_variant_price(
+            parent_key, variant_key, parent_service.price_credits, variant_map,
+        )
+        data = self._serialize_service_variant(
+            variant, parent_service=parent_service, effective_price=effective_price,
+        )
+        rule = DERIVED_PRICE_SOURCES.get((parent_key, variant_key))
+        return {
+            **data,
+            "price_credits": data["variant_price_credits"],
+            "effective_price_credits": data["price_credits"],
+            "default_price_label": f"对应 4K 积分的 {rule[1]} 倍" if rule else None,
         }
 
     def _ensure_service_prices_seeded(
@@ -303,47 +359,22 @@ class MembershipService:
                 ServicePriceVariant.parent_service_key, ServicePriceVariant.variant_key
             ).all()
 
+            variant_map = {(v.parent_service_key, v.variant_key): v for v in variants}
             for variant in variants:
                 parent_service = service_map.get(variant.parent_service_key)
                 if not parent_service:
                     continue
-                effective_price = (
-                    to_decimal(variant.price_credits)
-                    if variant.price_credits is not None
-                    else to_decimal(parent_service.price_credits)
+                effective_price = self._effective_variant_price(
+                    variant.parent_service_key,
+                    variant.variant_key,
+                    parent_service.price_credits,
+                    variant_map,
                 )
                 result.append(
                     self._serialize_service_variant(
-                        variant,
-                        parent_service=parent_service,
-                        effective_price=effective_price,
+                        variant, parent_service=parent_service, effective_price=effective_price,
                     )
                 )
-
-            # Derived variants are visible to clients but not separately editable.
-            variant_map = {(v.parent_service_key, v.variant_key): v for v in variants}
-            for (parent, variant_key, label), (source, multiplier) in DERIVED_PRICES.items():
-                parent_service = service_map.get(parent)
-                if not parent_service:
-                    continue
-                source_variant = variant_map.get((parent, source))
-                source_price = (
-                    source_variant.price_credits
-                    if source_variant and source_variant.active and source_variant.price_credits is not None
-                    else parent_service.price_credits
-                )
-                pricing_key = f"{parent}_{variant_key}"
-                result.append({
-                    **self._serialize_service_price(parent_service),
-                    "service_id": pricing_key,
-                    "service_key": pricing_key,
-                    "service_name": f"{parent_service.service_name}-{label}",
-                    "parent_service_key": parent,
-                    "variant_key": variant_key,
-                    "variant_name": label,
-                    "description": "对应 4K 档积分的两倍",
-                    "price_credits": to_float(multiply(source_price, multiplier)),
-                })
 
         result.sort(key=lambda item: item["service_key"])
         return result
@@ -374,41 +405,19 @@ class MembershipService:
                 "variants": [],
             }
 
+        variant_map = {(v.parent_service_key, v.variant_key): v for v in variants}
         for variant in variants:
             parent_service = service_map.get(variant.parent_service_key)
-            if not parent_service:
-                continue
-            effective_price = (
-                to_decimal(variant.price_credits)
-                if variant.price_credits is not None
-                else to_decimal(parent_service.price_credits)
-            )
-            grouped[parent_service.service_key]["variants"].append(
-                {
-                    "id": variant.id,
-                    "variant_key": variant.variant_key,
-                    "variant_name": variant.variant_name,
-                    "description": variant.description,
-                    "price_credits": to_float(variant.price_credits)
-                    if variant.price_credits is not None
-                    else None,
-                    "effective_price_credits": to_float(effective_price),
-                    "inherits_price": variant.price_credits is None,
-                    "active": variant.active,
-                    "created_at": variant.created_at.isoformat()
-                    if variant.created_at
-                    else None,
-                    "updated_at": variant.updated_at.isoformat()
-                    if variant.updated_at
-                    else None,
-                }
-            )
+            if parent_service:
+                grouped[parent_service.service_key]["variants"].append(
+                    self._serialize_admin_variant(variant, parent_service, variant_map)
+                )
 
         return [
             grouped[key] for key in sorted(grouped.keys())
         ]
 
-    async def get_service_price(self, db: Session, service_key: str) -> Optional[float]:
+    async def get_service_price(self, db: Session, service_key: str) -> Optional[Decimal]:
         """获取特定服务价格"""
         base_key = resolve_pricing_target(service_key).service_key
         self._ensure_service_prices_seeded(db, base_key)
@@ -497,6 +506,8 @@ class MembershipService:
         active: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """更新服务子模式价格及元数据"""
+        if (parent_service_key, variant_key) in DERIVED_PRICE_SOURCES:
+            self._ensure_service_prices_seeded(db, parent_service_key)
         variant = (
             db.query(ServicePriceVariant)
             .filter(
@@ -565,32 +576,9 @@ class MembershipService:
             db.commit()
             db.refresh(variant)
 
-        effective_price = (
-            to_decimal(variant.price_credits)
-            if variant.price_credits is not None
-            else to_decimal(parent_service.price_credits)
-        )
-
+        variant_map = self._get_price_variants(db, parent_service_key, variant_key)
         return {
-            "variant": {
-                "id": variant.id,
-                "parent_service_key": parent_service_key,
-                "variant_key": variant.variant_key,
-                "variant_name": variant.variant_name,
-                "description": variant.description,
-                "price_credits": to_float(variant.price_credits)
-                if variant.price_credits is not None
-                else None,
-                "effective_price_credits": to_float(effective_price),
-                "inherits_price": variant.price_credits is None,
-                "active": variant.active,
-                "created_at": variant.created_at.isoformat()
-                if variant.created_at
-                else None,
-                "updated_at": variant.updated_at.isoformat()
-                if variant.updated_at
-                else None,
-            },
+            "variant": self._serialize_admin_variant(variant, parent_service, variant_map),
             "changes": changes,
             "updated": updated,
         }
@@ -886,21 +874,15 @@ class MembershipService:
             return None
 
         effective_price = base_price
-        if pricing_target.price_variant_key:
-            variant = (
-                db.query(ServicePriceVariant)
-                .filter(
-                    ServicePriceVariant.parent_service_key
-                    == pricing_target.service_key,
-                    ServicePriceVariant.variant_key == pricing_target.price_variant_key,
-                )
-                .first()
+        if pricing_target.variant_key:
+            variant_map = self._get_price_variants(
+                db, pricing_target.service_key, pricing_target.variant_key,
             )
-            if variant and variant.active:
-                if variant.price_credits is not None:
-                    effective_price = to_decimal(variant.price_credits)
+            effective_price = self._effective_variant_price(
+                pricing_target.service_key, pricing_target.variant_key, base_price, variant_map,
+            )
 
-        return multiply(effective_price, quantity * pricing_target.multiplier)
+        return multiply(effective_price, quantity)
 
     async def can_afford_service(
         self,

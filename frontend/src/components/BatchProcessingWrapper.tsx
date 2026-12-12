@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, UpscaleEngine, toPromptEditModel, resolvePricingServiceKey } from '../lib/processing';
+import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, PromptEditPreset, UpscaleEngine, isTuziPromptEditMode, toPromptEditModel, resolvePricingServiceKey } from '../lib/processing';
 import {
     createBatchTask,
     BatchProcessingRequestPayload,
@@ -17,6 +17,7 @@ interface BatchProcessingWrapperProps {
     onBack: () => void;
     onHistoryRefresh?: () => void;
     promptInstruction?: string;
+    promptEditPreset?: PromptEditPreset | null;
     promptEditMode?: PromptEditMode;
     onPromptEditModeChange?: (value: PromptEditMode) => void;
     embroideryMode?: 'yarn' | 'embroidery';
@@ -46,6 +47,7 @@ export default function BatchProcessingWrapper({
     onBack,
     onHistoryRefresh,
     promptInstruction,
+    promptEditPreset,
     promptEditMode = 'standard',
     onPromptEditModeChange,
     embroideryMode,
@@ -75,12 +77,30 @@ export default function BatchProcessingWrapper({
     const [serviceCredits, setServiceCredits] = useState<number | null>(null);
     const [isLoadingServiceCost, setIsLoadingServiceCost] = useState(false);
     const [batchInstruction, setBatchInstruction] = useState(promptInstruction ?? '');
+    const [batchPreset, setBatchPreset] = useState<PromptEditPreset | null>(promptEditPreset ?? null);
+    const activeBatchPreset = isTuziPromptEditMode(promptEditMode) ? batchPreset : null;
     const [batchGeneralImageCount, setBatchGeneralImageCount] = useState(generalImageCount ?? 4);
     const maxFileSizeMB = 100;
 
     useEffect(() => {
         setBatchInstruction(promptInstruction ?? '');
+        if (promptInstruction?.trim()) setBatchPreset(null);
     }, [promptInstruction]);
+
+    const changeBatchInstruction = (instruction: string) => {
+        setBatchInstruction(instruction);
+        setBatchPreset(null);
+    };
+
+    const changeBatchPreset = (preset: PromptEditPreset | null) => {
+        setBatchPreset(preset);
+        if (preset) setBatchInstruction('');
+    };
+
+    const changeBatchModel = (mode: PromptEditMode) => {
+        if (!isTuziPromptEditMode(mode)) setBatchPreset(null);
+        onPromptEditModeChange?.(mode);
+    };
 
     useEffect(() => {
         let isMounted = true;
@@ -145,8 +165,9 @@ export default function BatchProcessingWrapper({
         setIsCreatingBatch(true);
 
         try {
-            if (method === 'prompt_edit' && !batchInstruction.trim()) {
-                setError('请填写修改指令');
+            const manualInstruction = batchInstruction.trim();
+            if (method === 'prompt_edit' && !manualInstruction && !activeBatchPreset) {
+                setError('请填写修改指令或选择快捷指令');
                 return;
             }
 
@@ -158,7 +179,8 @@ export default function BatchProcessingWrapper({
             };
 
             if (method === 'prompt_edit') {
-                payload.instruction = batchInstruction;
+                payload.instruction = manualInstruction || undefined;
+                payload.preset = manualInstruction ? undefined : activeBatchPreset ?? undefined;
                 payload.model = toPromptEditModel(promptEditMode);
             }
 
@@ -203,7 +225,7 @@ export default function BatchProcessingWrapper({
         } finally {
             setIsCreatingBatch(false);
         }
-    }, [method, accessToken, batchInstruction, promptEditMode, embroideryMode, patternType, denimAspectRatio, denimImageCount, batchGeneralImageCount, upscaleEngine, expandRatio, expandEdges, expandPrompt, onHistoryRefresh]);
+    }, [method, accessToken, batchInstruction, activeBatchPreset, promptEditMode, embroideryMode, patternType, denimAspectRatio, denimImageCount, batchGeneralImageCount, upscaleEngine, expandRatio, expandEdges, expandPrompt, onHistoryRefresh]);
 
     const handleComplete = useCallback(() => {
         // Batch processing completed
@@ -263,9 +285,11 @@ export default function BatchProcessingWrapper({
                 isLoadingServiceCost={isLoadingServiceCost}
                 showReferenceImage={method === 'prompt_edit'}
                 instruction={batchInstruction}
-                onInstructionChange={setBatchInstruction}
+                onInstructionChange={changeBatchInstruction}
+                promptEditPreset={activeBatchPreset}
+                onPromptEditPresetChange={changeBatchPreset}
                 promptEditMode={promptEditMode}
-                onPromptEditModeChange={onPromptEditModeChange}
+                onPromptEditModeChange={onPromptEditModeChange ? changeBatchModel : undefined}
                 embroideryMode={embroideryMode}
                 onEmbroideryModeChange={onEmbroideryModeChange}
                 patternType={patternType}

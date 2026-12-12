@@ -24,6 +24,7 @@ from app.services.auth_service import AuthService
 from app.api.dependencies import get_current_user
 from app.schemas.common import SuccessResponse
 from app.services.credit_math import to_float
+from app.services.tuzi_banana_options import resolve_prompt_edit_options
 from app.models.task import TaskStatus
 
 router = APIRouter()
@@ -99,8 +100,9 @@ async def seamless_pattern_conversion(
 async def prompt_edit_image(
     image: UploadFile = File(...),
     image2: UploadFile = File(None),
-    instruction: str = Form(...),
+    instruction: Optional[str] = Form(None),
     model: str = Form("new"),
+    preset: Optional[str] = Form(None),
     aspect_ratio: Optional[str] = Form(None),
     width: Optional[int] = Form(None),
     height: Optional[int] = Form(None),
@@ -108,6 +110,11 @@ async def prompt_edit_image(
     current_user: User = Depends(get_current_user)
 ):
     """AI用嘴改图"""
+    try:
+        options = resolve_prompt_edit_options(model, instruction, preset)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     try:
         # 记录上传文件大小
         file_size = 0
@@ -123,16 +130,6 @@ async def prompt_edit_image(
                 (len(secondary_bytes) if secondary_bytes else 0) / 1024 / 1024,
                 image2.filename,
             )
-
-        instruction_value = instruction.strip()
-        if not instruction_value:
-            raise ValueError("请填写修改指令")
-
-        # 构建选项
-        options = {
-            "instruction": instruction_value,
-            "model": (model or "new").strip().lower().replace("-", "_") or "new",
-        }
 
         # 添加分辨率参数
         if aspect_ratio:

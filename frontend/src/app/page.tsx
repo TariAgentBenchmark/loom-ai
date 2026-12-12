@@ -22,7 +22,7 @@ import RegisterModal, { type PrefilledInviteContext } from '../components/Regist
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
 import DisclaimerBar from '../components/DisclaimerBar';
 import UserReferralModal from '../components/UserReferralModal';
-import { DEFAULT_UPSCALE_ENGINE, DEFAULT_WORKSPACE_METHOD, ProcessingMethod, PromptEditMode, UpscaleEngine, toPromptEditModel } from '../lib/processing';
+import { DEFAULT_UPSCALE_ENGINE, DEFAULT_WORKSPACE_METHOD, ProcessingMethod, PromptEditMode, PromptEditPreset, UpscaleEngine, isTuziPromptEditMode, toPromptEditModel } from '../lib/processing';
 import {
   authenticate,
   clearPersistedSession,
@@ -172,6 +172,7 @@ function HomeContent() {
   const [currentPage, setCurrentPage] = useState<ProcessingMethod>(DEFAULT_WORKSPACE_METHOD);
   const [promptInstruction, setPromptInstruction] = useState<string>('');
   const [promptEditMode, setPromptEditMode] = useState<PromptEditMode>('standard');
+  const [promptEditPreset, setPromptEditPreset] = useState<PromptEditPreset | null>(null);
   const [embroideryMode, setEmbroideryMode] = useState<'yarn' | 'embroidery'>('embroidery');
   const [patternType, setPatternType] = useState<string>(DEFAULT_PATTERN_TYPE);
   const [denimAspectRatio, setDenimAspectRatio] = useState<string>('default');
@@ -215,6 +216,7 @@ function HomeContent() {
   const currentMethodTask = activeTasks[currentPage];
   const isCurrentMethodProcessing = Boolean(currentMethodTask);
   const currentTaskId = currentMethodTask?.taskId ?? resultTaskId;
+  const activePromptPreset = isTuziPromptEditMode(promptEditMode) ? promptEditPreset : null;
   const shouldOpenDesktopLogin = useMemo(
     () =>
       searchParams.get(DESKTOP_QUERY_PARAM) === '1' &&
@@ -1004,6 +1006,21 @@ function HomeContent() {
     });
   }, [authenticatedUserId, accessToken, startStatusPolling]);
 
+  const changePromptEditMode = (mode: PromptEditMode) => {
+    setPromptEditMode(mode);
+    if (!isTuziPromptEditMode(mode)) setPromptEditPreset(null);
+  };
+
+  const changePromptInstruction = (instruction: string) => {
+    setPromptInstruction(instruction);
+    setPromptEditPreset(null);
+  };
+
+  const changePromptEditPreset = (preset: PromptEditPreset | null) => {
+    setPromptEditPreset(preset);
+    if (preset) setPromptInstruction('');
+  };
+
   const handleProcessImage = () => {
     if (!accessToken) {
       openLoginSurface();
@@ -1035,8 +1052,8 @@ function HomeContent() {
     let trimmedInstruction = '';
     if (currentPage === 'prompt_edit') {
       trimmedInstruction = promptInstruction.trim();
-      if (!trimmedInstruction) {
-        setErrorMessage('请输入要执行的修改指令');
+      if (!trimmedInstruction && !activePromptPreset) {
+        setErrorMessage('请填写修改指令或选择快捷指令');
         return;
       }
     }
@@ -1057,7 +1074,8 @@ function HomeContent() {
     };
 
     if (currentPage === 'prompt_edit') {
-      payload.instruction = trimmedInstruction;
+      payload.instruction = trimmedInstruction || undefined;
+      payload.preset = trimmedInstruction ? undefined : activePromptPreset ?? undefined;
       payload.model = toPromptEditModel(promptEditMode);
       if (secondaryImage) {
         payload.image2 = secondaryImage;
@@ -1279,6 +1297,7 @@ function HomeContent() {
     setBatchMode(false);
     setPromptInstruction('');
     setPromptEditMode('standard');
+    setPromptEditPreset(null);
     setEmbroideryMode('embroidery');
     setPatternType(DEFAULT_PATTERN_TYPE);
     setDenimAspectRatio('default');
@@ -1439,9 +1458,11 @@ function HomeContent() {
             successMessage={successMessage}
             accessToken={accessToken || undefined}
             promptInstruction={promptInstruction}
-            onPromptInstructionChange={setPromptInstruction}
+            onPromptInstructionChange={changePromptInstruction}
+            promptEditPreset={activePromptPreset}
+            onPromptEditPresetChange={changePromptEditPreset}
             promptEditMode={promptEditMode}
-            onPromptEditModeChange={setPromptEditMode}
+            onPromptEditModeChange={changePromptEditMode}
             embroideryMode={embroideryMode}
             onEmbroideryModeChange={(value) => {
               setEmbroideryMode(value);
@@ -1499,8 +1520,9 @@ function HomeContent() {
               onBack={handleBatchModeClose}
               onHistoryRefresh={handleBatchHistoryRefresh}
               promptInstruction={promptInstruction}
+              promptEditPreset={activePromptPreset}
               promptEditMode={promptEditMode}
-              onPromptEditModeChange={setPromptEditMode}
+              onPromptEditModeChange={changePromptEditMode}
               embroideryMode={embroideryMode}
               onEmbroideryModeChange={setEmbroideryMode}
               patternType={patternType}

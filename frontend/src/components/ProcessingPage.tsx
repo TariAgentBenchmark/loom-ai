@@ -6,8 +6,10 @@ import {
   DEFAULT_UPSCALE_ENGINE,
   ProcessingMethod,
   PromptEditMode,
+  PromptEditPreset,
   UpscaleEngine,
   getProcessingMethodInfo,
+  isTuziPromptEditMode,
   resolvePricingServiceKey,
 } from "../lib/processing";
 import {
@@ -386,6 +388,8 @@ interface ProcessingPageProps {
   accessToken?: string;
   promptInstruction?: string;
   onPromptInstructionChange?: (value: string) => void;
+  promptEditPreset?: PromptEditPreset | null;
+  onPromptEditPresetChange?: (preset: PromptEditPreset | null) => void;
   promptEditMode?: PromptEditMode;
   onPromptEditModeChange?: (value: PromptEditMode) => void;
   embroideryMode?: "yarn" | "embroidery";
@@ -446,6 +450,8 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
   accessToken,
   promptInstruction,
   onPromptInstructionChange,
+  promptEditPreset,
+  onPromptEditPresetChange,
   promptEditMode = "standard",
   onPromptEditModeChange,
   embroideryMode = "embroidery",
@@ -497,8 +503,9 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
       setShowSuccessToast(false);
     }
   }, [successMessage, errorMessage]);
+  const activePromptPreset = isTuziPromptEditMode(promptEditMode) ? promptEditPreset : null;
   const isPromptReady =
-    method !== "prompt_edit" || Boolean(promptInstruction?.trim());
+    method !== "prompt_edit" || Boolean(promptInstruction?.trim() || activePromptPreset);
   const needsLogin = Boolean(onRequestLogin);
   const isActionDisabled = isProcessing || (!needsLogin && (!hasUploadedImage || !isPromptReady));
 
@@ -1368,7 +1375,8 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
               <PromptEditModelSelector
                 value={promptEditMode}
                 onChange={onPromptEditModeChange}
-                onInstructionChange={onPromptInstructionChange}
+                preset={activePromptPreset}
+                onPresetChange={onPromptEditPresetChange}
                 disabled={isProcessing}
               />
               <div>
@@ -1405,7 +1413,8 @@ const ProcessingPage: React.FC<ProcessingPageProps> = ({
                   onChange={(event) =>
                     onPromptInstructionChange?.(event.target.value)
                   }
-                  placeholder="例如：把图中裙子的颜色改成白色"
+                  aria-label="修改指令"
+                  placeholder={activePromptPreset ? undefined : "例如：把图中裙子的颜色改成白色"}
                   className="w-full min-h-[85px] md:min-h-[100px] rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 resize-none"
                 />
                 <p className="text-xs text-gray-500 mt-2">

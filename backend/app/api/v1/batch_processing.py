@@ -16,6 +16,7 @@ from app.api.dependencies import get_current_user
 from app.schemas.common import SuccessResponse
 from app.utils.task_errors import mask_task_error_message
 from app.utils.streaming_downloads import build_download_response
+from app.services.tuzi_banana_options import resolve_prompt_edit_options
 
 router = APIRouter()
 batch_processing_service = BatchProcessingService()
@@ -35,6 +36,7 @@ async def create_batch_task(
     reference_image: Optional[UploadFile] = File(None),
     instruction: Optional[str] = Form(None),
     model: str = Form("new"),
+    preset: Optional[str] = Form(None),
     pattern_type: Optional[str] = Form(None),
     embroidery_mode: Optional[str] = Form(None),
     quality: Optional[str] = Form(None),
@@ -67,6 +69,13 @@ async def create_batch_task(
         if task_type not in valid_types:
             raise HTTPException(status_code=400, detail=f"不支持的任务类型: {task_type}")
         
+        options = {}
+        if task_type == "prompt_edit":
+            try:
+                options = resolve_prompt_edit_options(model, instruction, preset)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         # 读取所有图片
         images_data = []
         for image in images:
@@ -81,17 +90,6 @@ async def create_batch_task(
             reference_bytes = await reference_image.read()
             reference_image_data = (reference_bytes, reference_image.filename)
             logger.info(f"Reference image uploaded: {reference_image.filename}, size: {len(reference_bytes) / 1024 / 1024:.2f} MB")
-        
-        # 构建选项
-        options = {}
-        
-        if task_type == "prompt_edit" and instruction:
-            options["instruction"] = instruction.strip()
-            options["model"] = (model or "new").strip().lower().replace("-", "_") or "new"
-            if not options["instruction"]:
-                raise HTTPException(status_code=400, detail="请填写修改指令")
-        elif task_type == "prompt_edit" and not instruction:
-            raise HTTPException(status_code=400, detail="请填写修改指令")
         
         if task_type == "extract_pattern":
             options["pattern_type"] = pattern_type or "combined"

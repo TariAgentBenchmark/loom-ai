@@ -237,6 +237,7 @@ class AdminServiceVariantResponse(BaseModel):
     priceCredits: Optional[float]
     effectivePriceCredits: float
     inheritsPrice: bool
+    defaultPriceLabel: Optional[str] = None
     active: bool
     createdAt: Optional[str]
     updatedAt: Optional[str]
@@ -270,7 +271,7 @@ class AdminServicePriceUpdateRequest(BaseModel):
 class AdminServiceVariantUpdateRequest(BaseModel):
     priceCredits: Optional[condecimal(max_digits=12, decimal_places=2, ge=0)] = None
     inheritPrice: Optional[bool] = Field(
-        None, description="Whether the variant inherits the parent price"
+        None, description="Whether to use the variant's default pricing rule"
     )
     variantName: Optional[str] = Field(
         None, max_length=100, description="Updated display name for the variant"
@@ -1651,6 +1652,7 @@ async def get_service_prices_admin(
                     priceCredits=variant.get("price_credits"),
                     effectivePriceCredits=variant["effective_price_credits"],
                     inheritsPrice=variant["inherits_price"],
+                    defaultPriceLabel=variant.get("default_price_label"),
                     active=variant["active"],
                     createdAt=variant.get("created_at"),
                     updatedAt=variant.get("updated_at"),
@@ -1728,6 +1730,7 @@ async def update_service_price_admin(
                 priceCredits=variant.get("price_credits"),
                 effectivePriceCredits=variant["effective_price_credits"],
                 inheritsPrice=variant["inherits_price"],
+                defaultPriceLabel=variant.get("default_price_label"),
                 active=variant["active"],
                 createdAt=variant.get("created_at"),
                 updatedAt=variant.get("updated_at"),
@@ -1814,6 +1817,7 @@ async def update_service_variant_price_admin(
             priceCredits=variant_raw.get("price_credits"),
             effectivePriceCredits=variant_raw["effective_price_credits"],
             inheritsPrice=variant_raw["inherits_price"],
+            defaultPriceLabel=variant_raw.get("default_price_label"),
             active=variant_raw["active"],
             createdAt=variant_raw.get("created_at"),
             updatedAt=variant_raw.get("updated_at"),

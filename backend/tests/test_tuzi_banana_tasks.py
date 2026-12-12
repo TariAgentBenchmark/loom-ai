@@ -13,6 +13,7 @@ from app.models.task import Task
 from app.models.user import User, UserStatus
 from app.services.ai_client.tuzi_banana_client import TUZI_BANANA_STATE_KEY
 from app.services.processing_service import ProcessingService
+from app.services.tuzi_banana_options import TRANSPARENT_PRESET, TUZI_PROMPT_PRESETS
 from fastapi import FastAPI
 
 
@@ -76,6 +77,50 @@ async def test_single_and_batch_routes_forward_modes_and_references(monkeypatch)
             "instruction": "编辑过的批量指令",
         }
         assert batch.await_args.kwargs["base_image"] == (b"reference", "reference.png")
+
+        for path, upload_field, method in [
+            ("/processing/prompt-edit", "image", single),
+            ("/batch/prompt_edit", "images", batch),
+        ]:
+            model = "tuzi_banana_8k"
+            for preset, expected in TUZI_PROMPT_PRESETS.items():
+                r = await client.post(
+                    path,
+                    files={upload_field: image},
+                    data={"model": model, "preset": preset},
+                )
+                assert r.status_code == 200, r.text
+                assert method.await_args.kwargs["options"] == {
+                    "model": model,
+                    "preset": preset,
+                    "instruction": expected,
+                }
+            r = await client.post(
+                path,
+                files={upload_field: image},
+                data={
+                    "model": model,
+                    "preset": "remove_background",
+                    "instruction": "手写优先",
+                },
+            )
+            assert r.status_code == 200, r.text
+            assert method.await_args.kwargs["options"] == {
+                "model": model,
+                "instruction": "手写优先",
+            }
+            assert (
+                method.await_args.kwargs["options"]["instruction"] != TRANSPARENT_PRESET
+            )
+            calls = method.await_count
+            for invalid in [
+                {"model": "new", "preset": "remove_background"},
+                {"model": model, "preset": "unknown"},
+                {"model": model},
+            ]:
+                r = await client.post(path, files={upload_field: image}, data=invalid)
+                assert r.status_code == 400
+            assert method.await_count == calls
 
         r = await client.post(
             "/processing/upscale", files={"image": image}, data={"engine": "tuzi_8k"}

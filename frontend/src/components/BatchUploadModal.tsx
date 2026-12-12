@@ -2,7 +2,7 @@
 
 import { useState, useCallback, DragEvent, ChangeEvent, useRef } from 'react';
 import PromptEditModelSelector from "./PromptEditModelSelector";
-import { ProcessingMethod, PromptEditMode } from '../lib/processing';
+import { ProcessingMethod, PromptEditMode, PromptEditPreset } from '../lib/processing';
 import ExpandEdgeControls from './ExpandEdgeControls';
 import {
     IMAGE_UPLOAD_TARGET_MAX_DIMENSION,
@@ -21,6 +21,8 @@ interface BatchUploadModalProps {
     showReferenceImage?: boolean;  // 是否显示基准图上传（仅用于 prompt_edit）
     instruction?: string; // prompt_edit 的修改指令
     onInstructionChange?: (value: string) => void;
+    promptEditPreset?: PromptEditPreset | null;
+    onPromptEditPresetChange?: (preset: PromptEditPreset | null) => void;
     promptEditMode?: PromptEditMode;
     onPromptEditModeChange?: (value: PromptEditMode) => void;
     embroideryMode?: 'yarn' | 'embroidery';
@@ -71,6 +73,8 @@ export default function BatchUploadModal({
     showReferenceImage = false,
     instruction,
     onInstructionChange,
+    promptEditPreset,
+    onPromptEditPresetChange,
     promptEditMode = 'standard',
     onPromptEditModeChange,
     embroideryMode = 'embroidery',
@@ -284,12 +288,12 @@ export default function BatchUploadModal({
             setError('请至少上传一张图片');
             return;
         }
-        if (showReferenceImage && !(instruction ?? '').trim()) {
-            setError('请填写修改指令');
+        if (showReferenceImage && !(instruction ?? '').trim() && !promptEditPreset) {
+            setError('请填写修改指令或选择快捷指令');
             return;
         }
         onStartBatch(files.map(f => f.file), referenceImage?.file || null);
-    }, [files, referenceImage, onStartBatch, showReferenceImage, instruction]);
+    }, [files, referenceImage, onStartBatch, showReferenceImage, instruction, promptEditPreset]);
 
     const handleClose = useCallback(() => {
         if (!isProcessing) {
@@ -523,7 +527,8 @@ export default function BatchUploadModal({
                             <PromptEditModelSelector
                                 value={promptEditMode}
                                 onChange={onPromptEditModeChange}
-                                onInstructionChange={onInstructionChange}
+                                preset={promptEditPreset}
+                                onPresetChange={onPromptEditPresetChange}
                                 disabled={isProcessing || isPreparingFiles}
                             />
                         </div>
@@ -673,20 +678,25 @@ export default function BatchUploadModal({
                         <div className="mt-6">
                             <h3 className="text-lg font-semibold mb-2">输入指令</h3>
                             <p className="text-sm text-gray-600 mb-3">
-                                请输入希望修改的描述，将应用于所有批量图片
+                                {promptEditPreset
+                                    ? '已选择快捷指令，将应用于所有批量图片；手写指令会取消选择。'
+                                    : '请输入希望修改的描述，将应用于所有批量图片'}
                             </p>
                             <textarea
                                 value={instruction ?? ''}
                                 onChange={(event) =>
                                     onInstructionChange?.(event.target.value)
                                 }
-                                placeholder="例如：把图中裙子的颜色改成白色"
+                                aria-label="批量修改指令"
+                                placeholder={promptEditPreset ? undefined : "例如：把图中裙子的颜色改成白色"}
                                 className="w-full min-h-[100px] rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 resize-none"
                                 disabled={isProcessing || isPreparingFiles}
                             />
-                            <p className="text-xs text-gray-500 mt-2">
-                                一句话描述想要修改的细节，AI 会自动处理。批量任务会使用这里的指令。
-                            </p>
+                            {!promptEditPreset && (
+                                <p className="text-xs text-gray-500 mt-2">
+                                    一句话描述想要修改的细节，AI 会自动处理。批量任务会使用这里的指令。
+                                </p>
+                            )}
                         </div>
                     )}
                 </div>

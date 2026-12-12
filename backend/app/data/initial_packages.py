@@ -285,6 +285,20 @@ SERVICE_PRICE_VARIANTS = [
         "description": "AI用嘴改图（香蕉Pro，4K超高清输出）",
         "price_credits": 1.0,
     },
+    {
+        "parent_service_key": "prompt_edit",
+        "variant_key": "tuzi_banana_8k",
+        "variant_name": "多功能模型 8K",
+        "description": "用嘴改图 8K 的单次积分，可自定义。",
+        "price_credits": None,
+    },
+    {
+        "parent_service_key": "upscale",
+        "variant_key": "tuzi_8k",
+        "variant_name": "8K超清",
+        "description": "高清 8K 的单次积分，可自定义。",
+        "price_credits": None,
+    },
 ]
 
 # 新用户福利配置

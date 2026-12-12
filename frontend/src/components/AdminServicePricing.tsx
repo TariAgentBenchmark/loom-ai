@@ -60,6 +60,9 @@ const AdminServicePricing: React.FC = () => {
   const [formState, setFormState] = useState<EditFormState>(defaultFormState);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const defaultPriceLabel = editingTarget?.kind === "variant"
+    ? editingTarget.variant.defaultPriceLabel
+    : undefined;
 
   const sortedServices = useMemo(
     () => [...services].sort((a, b) => a.serviceKey.localeCompare(b.serviceKey)),
@@ -140,11 +143,12 @@ const AdminServicePricing: React.FC = () => {
     }
 
     const isVariant = editingTarget.kind === "variant";
-    const inheritPrice = isVariant && formState.inheritPrice;
+    const enteredPrice = formState.priceCredits.trim();
+    const inheritPrice = isVariant && (defaultPriceLabel ? !enteredPrice : formState.inheritPrice);
     let priceValue: number | null = null;
     if (!inheritPrice) {
-      priceValue = Number(formState.priceCredits);
-      if (!Number.isFinite(priceValue) || priceValue < 0) {
+      priceValue = Number(enteredPrice);
+      if (!enteredPrice || !Number.isFinite(priceValue) || priceValue < 0) {
         setFormError("请输入有效的积分价格");
         return;
       }
@@ -178,7 +182,7 @@ const AdminServicePricing: React.FC = () => {
               updatedService.variants?.length
                 ? updatedService.variants
                 : item.variants.map((variant) =>
-                    variant.inheritsPrice
+                    variant.inheritsPrice && !variant.defaultPriceLabel
                       ? { ...variant, effectivePriceCredits: updatedService.priceCredits }
                       : variant
                   );
@@ -216,6 +220,10 @@ const AdminServicePricing: React.FC = () => {
           )
         );
         setSuccessMessage("子模式价格已更新");
+        // A 4K source edit can also change the default price of its 8K sibling.
+        if (updatedVariant.variantKey === "pro_4k" || updatedVariant.variantKey === "runninghub_4k_ultra") {
+          void fetchServices();
+        }
       }
       closeEditModal();
     } catch (err) {
@@ -359,7 +367,7 @@ const AdminServicePricing: React.FC = () => {
                         <span>{formatCreditsValue(variant.effectivePriceCredits)} 积分</span>
                         {variant.inheritsPrice && (
                           <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-                            继承
+                            {variant.defaultPriceLabel ?? "继承"}
                           </span>
                         )}
                       </div>
@@ -451,13 +459,16 @@ const AdminServicePricing: React.FC = () => {
                 <div className="relative rounded-lg border border-gray-300 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-200">
                   <input
                     type="number"
+                    aria-label="积分价格"
                     min="0"
-                    step="0.1"
+                    step="0.01"
                     value={formState.priceCredits}
                     onChange={(event) => updateFormState({ priceCredits: event.target.value })}
-                    disabled={editingTarget.kind === "variant" && formState.inheritPrice}
+                    disabled={editingTarget.kind === "variant" && !defaultPriceLabel && formState.inheritPrice}
                     className="w-full rounded-lg px-3 py-2 pr-16 text-sm focus:outline-none disabled:bg-gray-100 disabled:text-gray-400"
-                    placeholder={editingTarget.kind === "variant" && formState.inheritPrice ? "继承主功能" : "例如 1.5"}
+                    placeholder={defaultPriceLabel
+                      ? "留空使用默认价格"
+                      : editingTarget.kind === "variant" && formState.inheritPrice ? "继承主功能" : "例如 1.5"}
                   />
                   <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-gray-500">
                     积分/次
@@ -465,7 +476,10 @@ const AdminServicePricing: React.FC = () => {
                 </div>
               </div>
 
-              {editingTarget.kind === "variant" && (
+              {defaultPriceLabel && (
+                <p className="text-xs text-gray-600">留空时按{defaultPriceLabel}计费；填写后按此价格计费。</p>
+              )}
+              {editingTarget.kind === "variant" && !defaultPriceLabel && (
                 <div className="flex items-center justify-between">
                   <label className="text-sm font-medium text-gray-700">继承主功能价格</label>
                   <button

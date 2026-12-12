@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import {
   isTuziPromptEditMode,
   type PromptEditMode,
+  type PromptEditPreset,
   type TuziPromptEditMode,
 } from "../lib/processing";
 
@@ -13,18 +14,19 @@ const TUZI_SIZES = [
   ["tuzi_banana_8k", "8K"],
 ] as const;
 const TUZI_PRESETS = [
-  ["接循环", "补齐图中空白纯色处图案，其他不变"],
-  ["去除底色", "去除图中底色，生成透明底，其他不变"],
-] as const;
+  ["seamless_fill", "接循环"],
+  ["remove_background", "去除底色"],
+] as const satisfies ReadonlyArray<readonly [PromptEditPreset, string]>;
 
 interface Props {
   value: PromptEditMode;
   onChange?: (value: PromptEditMode) => void;
-  onInstructionChange?: (instruction: string) => void;
+  preset?: PromptEditPreset | null;
+  onPresetChange?: (preset: PromptEditPreset | null) => void;
   disabled?: boolean;
 }
 
-export default function PromptEditModelSelector({ value, onChange, onInstructionChange, disabled = false }: Props) {
+export default function PromptEditModelSelector({ value, onChange, preset, onPresetChange, disabled = false }: Props) {
   const legacyMode = useRef<"standard" | "pro_4k">("standard");
   const tuziMode = useRef<TuziPromptEditMode>("tuzi_banana_2k");
   const isPro = value === "seedream_pro";
@@ -73,18 +75,18 @@ export default function PromptEditModelSelector({ value, onChange, onInstruction
               ))}
             </div>
           </div>
-          {onInstructionChange && (
+          {onPresetChange && (
             <div className="space-y-2">
               <h4 className="text-sm font-semibold text-gray-700">快捷指令</h4>
               <div className="grid grid-cols-2 gap-2">
-                {TUZI_PRESETS.map(([label, instruction]) => (
-                  <button key={label} type="button" disabled={disabled}
-                    className={style(false)} onClick={() => onInstructionChange(instruction)}>
+                {TUZI_PRESETS.map(([key, label]) => (
+                  <button key={key} type="button" disabled={disabled} aria-pressed={preset === key}
+                    className={style(preset === key)} onClick={() => onPresetChange(preset === key ? null : key)}>
                     {label}
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-gray-500">填入后可编辑，不会自动生成。</p>
+              <p className="text-xs text-gray-500">快捷指令不填入输入框。手写指令会取消选中，需手动点击生成。</p>
             </div>
           )}
         </div>

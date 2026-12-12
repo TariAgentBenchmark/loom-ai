@@ -20,14 +20,11 @@ PATTERN_VARIANTS = {
 UPSCALE_VARIANTS = {"meitu_v2", "runninghub_vr2", "runninghub_4k_ultra", TUZI_UPSCALE_ENGINE}
 PROMPT_EDIT_VARIANTS = {"pro_4k", "tuzi_banana_8k"}
 
-# (parent, derived variant, name) -> (existing 4K variant, multiplier).
-DERIVED_PRICES = {
-    ("prompt_edit", "tuzi_banana_8k", "兔子模型 8K"): ("pro_4k", 2),
-    ("upscale", TUZI_UPSCALE_ENGINE, "8K超清（兔子）"): ("runninghub_4k_ultra", 2),
-}
-_DERIVED_PRICE_SOURCES = {
-    (parent, variant): (source, multiplier)
-    for (parent, variant, _), (source, multiplier) in DERIVED_PRICES.items()
+# Optional overrides use the normal ServicePriceVariant table. A null
+# 8K price means the corresponding effective 4K price times the multiplier.
+DERIVED_PRICE_SOURCES = {
+    ("prompt_edit", "tuzi_banana_8k"): ("pro_4k", 2),
+    ("upscale", TUZI_UPSCALE_ENGINE): ("runninghub_4k_ultra", 2),
 }
 
 
@@ -137,12 +134,6 @@ class PricingTarget:
     service_key: str
     variant_key: Optional[str]
     pricing_key: str
-    source_variant_key: Optional[str] = None
-    multiplier: int = 1
-
-    @property
-    def price_variant_key(self) -> Optional[str]:
-        return self.source_variant_key or self.variant_key
 
 
 def resolve_pricing_target(
@@ -200,8 +191,7 @@ def resolve_pricing_target(
         variant_key = None
 
     pricing_key = f"{base_key}_{variant_key}" if variant_key else base_key
-    source, multiplier = _DERIVED_PRICE_SOURCES.get((base_key, variant_key), (None, 1))
-    return PricingTarget(base_key, variant_key, pricing_key, source, multiplier)
+    return PricingTarget(base_key, variant_key, pricing_key)
 
 
 def resolve_pricing_key(service_key: str, options: Optional[Dict[str, Any]] = None) -> str:

@@ -210,6 +210,22 @@ describe("processing task creation", () => {
     },
   );
 
+  it("sends a preset ID alone, and prefers a manual instruction to a stale preset", async () => {
+    const fetchMock = jest.fn().mockResolvedValue(mockSuccessResponse());
+    global.fetch = fetchMock;
+    const image = new File(["image"], "input.png", { type: "image/png" });
+    const options = { method: "prompt_edit", model: "tuzi_banana_8k", accessToken: "token" } as const;
+    await createProcessingTask({ ...options, image, preset: "remove_background" });
+    await createBatchTask({ ...options, images: [image], preset: "seamless_fill" });
+    await createProcessingTask({ ...options, image, instruction: "手写优先", preset: "remove_background" });
+    await createBatchTask({ ...options, images: [image], instruction: "手写优先", preset: "seamless_fill" });
+
+    const bodies = fetchMock.mock.calls.map((call) => call[1].body as FormData);
+    expect(bodies.map((body) => body.get("model"))).toEqual(Array(4).fill("tuzi_banana_8k"));
+    expect(bodies.map((body) => body.get("preset"))).toEqual(["remove_background", "seamless_fill", null, null]);
+    expect(bodies.map((body) => body.get("instruction"))).toEqual([null, null, "手写优先", "手写优先"]);
+  });
+
   it("quotes Seedream with the ordinary service key and its actual model parameter", async () => {
     const fetchMock = jest.fn().mockResolvedValue(mockSuccessResponse());
     global.fetch = fetchMock;

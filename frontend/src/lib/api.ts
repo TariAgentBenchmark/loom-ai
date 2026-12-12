@@ -1,4 +1,4 @@
-import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, PromptEditApiModel, UpscaleEngine, toPromptEditModel } from "./processing";
+import { DEFAULT_UPSCALE_ENGINE, ProcessingMethod, PromptEditMode, PromptEditApiModel, PromptEditPreset, UpscaleEngine, toPromptEditModel } from "./processing";
 import { getStoredRefreshToken, updateAuthTokens } from "./tokenManager";
 
 const DEFAULT_API_BASE_URL =
@@ -821,6 +821,7 @@ export interface ProcessingRequestPayload {
   accessToken: string;
   embroideryMode?: "yarn" | "embroidery";
   instruction?: string;
+  preset?: PromptEditPreset;
   model?: PromptEditApiModel;
   patternType?: string;
   aspectRatio?: string;
@@ -847,6 +848,7 @@ export const createProcessingTask = (payload: ProcessingRequestPayload) => {
     accessToken,
     embroideryMode,
     instruction,
+    preset,
     model,
     patternType,
     aspectRatio,
@@ -872,8 +874,9 @@ export const createProcessingTask = (payload: ProcessingRequestPayload) => {
   }
 
   if (method === "prompt_edit") {
-    formData.append("instruction", instruction ?? "");
     formData.append("model", model ?? "new");
+    if (instruction?.trim()) formData.append("instruction", instruction);
+    else if (preset) formData.append("preset", preset);
   }
 
   if (method === "embroidery") {
@@ -1533,6 +1536,7 @@ export interface AdminServiceVariant {
   priceCredits?: number | null;
   effectivePriceCredits: number;
   inheritsPrice: boolean;
+  defaultPriceLabel?: string | null;
   active: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
@@ -2349,6 +2353,7 @@ export interface BatchProcessingRequestPayload {
   accessToken: string;
   embroideryMode?: "yarn" | "embroidery";
   instruction?: string;
+  preset?: PromptEditPreset;
   model?: PromptEditApiModel;
   patternType?: string;
   aspectRatio?: string;
@@ -2374,6 +2379,7 @@ export const createBatchTask = (payload: BatchProcessingRequestPayload) => {
     accessToken,
     embroideryMode,
     instruction,
+    preset,
     model,
     patternType,
     aspectRatio,
@@ -2412,9 +2418,10 @@ export const createBatchTask = (payload: BatchProcessingRequestPayload) => {
   }
 
   // Add method-specific parameters
-  if (method === "prompt_edit" && instruction) {
-    formData.append("instruction", instruction);
+  if (method === "prompt_edit") {
     formData.append("model", model ?? "new");
+    if (instruction?.trim()) formData.append("instruction", instruction);
+    else if (preset) formData.append("preset", preset);
   }
 
   if (method === "embroidery") {
