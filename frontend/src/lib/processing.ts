@@ -202,37 +202,9 @@ const normalizePatternTypeForPricing = (value?: string) => {
     .toLowerCase()
     .replace(/-/g, "_");
 
-  if (
-    [
-      "general",
-      "general1",
-      "general_1",
-      "general2",
-      "general_2",
-      "general_model",
-    ].includes(normalized)
-  ) {
-    return "general_1";
-  }
-
-  if (
-    normalized === "combined" ||
-    normalized === "composite"
-  ) {
-    return "combined";
-  }
-  if (
-    normalized === "combined_t2" ||
-    normalized === "composite_t2" ||
-    normalized === "t2"
-  ) {
-    return "combined_t2";
-  }
-  if (normalized === "denim") {
-    return "denim";
-  }
-
-  return "general_1";
+  if (normalized === "general") return "general_1";
+  if (normalized === "t2") return "combined_t2";
+  return normalized;
 };
 
 const normalizeGeneralImageCount = (value?: number) => {

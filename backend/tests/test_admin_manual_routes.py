@@ -16,7 +16,6 @@ from app.services.ai_model_route_service import (
 from app.services.ai_route_catalog import (
     DENOISE_ROUTE,
     FLAT_TO_3D_ROUTE,
-    GENERAL2_ROUTE,
     PROMPT_EDIT_2K_ROUTE,
     PROMPT_EDIT_4K_ROUTE,
     PROMPT_EDIT_PRO_ROUTE,
@@ -259,7 +258,6 @@ async def test_selected_provider_failure_does_not_call_another_provider():
     [
         ("denoise_image", DENOISE_ROUTE, {}),
         ("seamless_pattern_conversion", SEAMLESS_ROUTE, {}),
-        ("extract_pattern", GENERAL2_ROUTE, {"pattern_type": "general_2"}),
     ],
 )
 async def test_image_utils_other_functions_use_manual_route(method, key, extra):

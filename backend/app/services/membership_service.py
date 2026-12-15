@@ -25,6 +25,7 @@ from app.models.membership_package import (
 )
 from app.models.user import User
 from app.services.credit_math import multiply, to_decimal, to_float
+from app.services.pattern_options import UnsupportedPatternType
 from app.services.service_pricing import DERIVED_PRICE_SOURCES, resolve_pricing_target
 
 PriceVariantMap = dict[tuple[str, str], ServicePriceVariant]
@@ -862,8 +863,10 @@ class MembershipService:
         options: Optional[Dict[str, Any]] = None,
     ) -> Optional[Decimal]:
         """计算服务成本，支持基于选项的变体计价"""
-        self._ensure_service_prices_seeded(db, service_key)
-        pricing_target = resolve_pricing_target(service_key, options)
+        try:
+            pricing_target = resolve_pricing_target(service_key, options)
+        except UnsupportedPatternType:
+            return None
 
         base_price = await self.get_service_price(db, pricing_target.service_key)
         if base_price is None:

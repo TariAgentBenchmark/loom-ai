@@ -19,19 +19,10 @@ from app.services.ai_client.runninghub_recovery import (
 class RunningHubClient:
     """Client for interacting with RunningHub workflow OpenAPI."""
 
-    def __init__(
-        self,
-        api_key: Optional[str] = None,
-        workflow_id: Optional[str] = None,
-    ) -> None:
+    def __init__(self, api_key: Optional[str] = None) -> None:
         self.logger = logging.getLogger(__name__)
         self.api_key = (api_key or settings.runninghub_api_key).strip()
-        self.workflow_id = (
-            workflow_id or settings.runninghub_workflow_id_positioning
-        ).strip()
         self.base_url = settings.runninghub_api_base_url.rstrip("/")
-        self.image_node_id = settings.runninghub_positioning_node_id
-        self.image_field_name = settings.runninghub_positioning_field_name
         self.poll_interval = max(1, settings.runninghub_poll_interval_seconds)
         self.poll_timeout = max(self.poll_interval, settings.runninghub_poll_timeout_seconds)
 
@@ -163,11 +154,11 @@ class RunningHubClient:
                 request_data=request_context,
             ) from exc
 
-    def _ensure_configured(self, workflow_id: Optional[str] = None) -> str:
+    def _ensure_configured(self, workflow_id: Optional[str]) -> str:
         if not self.api_key:
             raise Exception("RunningHub API尚未配置，请设置API_KEY环境变量")
 
-        resolved_workflow_id = (workflow_id or self.workflow_id or "").strip()
+        resolved_workflow_id = (workflow_id or "").strip()
         if not resolved_workflow_id:
             raise Exception("RunningHub工作流尚未配置，请设置workflowId环境变量")
 
@@ -186,37 +177,6 @@ class RunningHubClient:
         if not nodes:
             raise Exception("RunningHub nodeId配置格式无效")
         return nodes
-
-    async def run_positioning_workflow(
-        self,
-        image_bytes: bytes,
-        options: Optional[Dict[str, Any]] = None,
-    ) -> str:
-        """Run the positioning workflow and return comma separated result URLs."""
-
-        workflow_id = self._ensure_configured()
-        if options is None:
-            options = {}
-        filename = options.get("original_filename") or "positioning.png"
-
-        uploaded_name = await self._upload_file(image_bytes, filename)
-        node_ids = self._parse_node_ids(self.image_node_id)
-        field_name = (options.get("field_name") or self.image_field_name).strip()
-        if not field_name:
-            raise Exception("RunningHub缺少字段配置 field_name")
-
-        node_info_list = [
-            {
-                "nodeId": str(node_id),
-                "fieldName": field_name,
-                "fieldValue": uploaded_name,
-            }
-            for node_id in node_ids
-        ]
-
-        task_id = await self._submit_task(node_info_list, workflow_id)
-        result_urls = await self._poll_task(task_id)
-        return ",".join(result_urls)
 
     async def run_workflow_with_custom_nodes(
         self,
@@ -238,8 +198,8 @@ class RunningHubClient:
         """
 
         resolved_workflow_id = self._ensure_configured(workflow_id)
-        resolved_node_ids = self._parse_node_ids(node_ids or self.image_node_id)
-        resolved_field_name = (field_name or self.image_field_name).strip()
+        resolved_node_ids = self._parse_node_ids(node_ids)
+        resolved_field_name = (field_name or "").strip()
         if not resolved_field_name:
             raise Exception("RunningHub缺少字段配置 field_name")
 

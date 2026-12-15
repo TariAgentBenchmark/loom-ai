@@ -1,17 +1,12 @@
 import logging
 import asyncio
-import os
-import uuid
 from typing import Any, Dict, List, Optional
 
-from app.core.config import settings
-from app.services.ai_route_catalog import PROMPT_EDIT_2K_ROUTE, PROMPT_EDIT_4K_ROUTE, DENOISE_ROUTE, SEAMLESS_ROUTE, GENERAL2_ROUTE
+from app.services.ai_route_catalog import PROMPT_EDIT_2K_ROUTE, PROMPT_EDIT_4K_ROUTE, DENOISE_ROUTE, SEAMLESS_ROUTE
 from app.services.ai_client.gemini_routes import has_route, generate_routed_image
-from app.services.ai_client.gemini_client import GeminiClient
 from app.services.ai_client.apyi_gemini_client import ApyiGeminiClient
 from app.services.ai_client.apyi_openai_client import (
     ApyiOpenAIClient,
-    GPT_IMAGE_2_ALL_MODEL,
     GPT_IMAGE_2_5_ALL_MODEL,
 )
 
@@ -30,17 +25,8 @@ class ImageProcessingUtils:
     """图片处理工具类"""
     
     def __init__(self):
-        self.gemini_client = GeminiClient()
         self.apyi_gemini_client = ApyiGeminiClient()
         self.apyi_openai_client = ApyiOpenAIClient()
-
-    def _normalize_pattern_type(self, raw_value: Optional[str]) -> str:
-        normalized = (raw_value or "general_2").strip().lower().replace("-", "_")
-        if normalized in {"general", "general_model", "general1"}:
-            return "general_2"
-        if normalized.startswith("general") and normalized[-1].isdigit():
-            return f"general_{normalized[-1]}"
-        return normalized
 
     @staticmethod
     def _coerce_positive_int(value: Any) -> Optional[int]:
@@ -51,34 +37,15 @@ class ImageProcessingUtils:
         return value_int if value_int > 0 else None
 
     def _build_pattern_prompt(self, pattern_type: str) -> str:
-        if pattern_type == "positioning":
-            return (
-                "将衣服上的印花图案提取出来，我要求提取出来的图案跟衣服上的图案一模一样，细节一模一样，"
-                "平整图案，拉平褶皱，不能改变图案，我要求把褶皱的地方展开，补全褶皱缺失的图案，"
-                "我要求图案不能少，图案要完整，不能缺失，要求把图案补充完整，"
-                "我要求位置不能变，不要改变印花图案的排布，按照原有的图案排布输出，底色不变，颜色不变 "
-                "要求图案清晰 要求补齐图案，要一模一样 要求卡位置 把图片补全 不要少内容 ，"
-                "图案对比度拉高，图案优化清晰，图案排版一样，提取出来的图案要与衣服上的图案一致，"
-                "图案要补全。图案要协调，噪点要磨平，图案上下左右都要扩展出去"
-            )
-        if pattern_type == "combined_detail":
-            return (
-                "把衣服图案展开，分析图案，提炼图案，图案细节图案密度一致，去掉皱褶，干净底色，无阴影。"
-                "线条清晰，增强细节，生成8K分辨率、干净底色，超高清、高细节、照片级写实的印刷级品质2d平面图案。"
-                "以你的能力极限生成一张超高清8K分辨率、锐利对焦, 高度详细, 复杂的细节、杰作，最高品质，使用虚幻引擎5渲染。"
-                "确保生成的的是一个完整的、无缺失的图案。务必确保图像中只包含图案本身，排除图案以外内容。排除生成衣服形状。"
-            )
-        if pattern_type == "fine":
-            return (
-                "生成图片："
-                "从提供的图片中严格提取图案，将图案设计的风格和内容元索还原为填充整个画面的平面印刷图像，准确识别并完整还原图案、纹理、颜色,等设计元素。2 1：1"
-            )
         if pattern_type == "denim":
             return (
                 "从整条牛仔裤中提取完整的牛仔面料质感，包括裤腿、腰带、口袋、接缝和褶皱细节，还有花型。"
                 "保持纹理结构和比例准确，没有遗漏区域或失真。在画布上无缝地展平和平铺整个牛仔纹理。"
                 "输出具有逼真织物纹理、照明和编织细节的高分辨率数字纺织品印花，适用于纺织品或图案设计。"
             )
+        if pattern_type != "general_2":
+            raise ValueError("不支持的提花提示词")
+        # Shared Gemini prompt for the combined and combined T2 branches only.
         return (
             "核心任务： 全幅宽定位印花画稿生成 (密度控制 + 智能扩展) "
             "角色设定： 您是顶级印花设计专家。您的目标是生成一张**“准备上机打印”**的、构图完美的数码印花源文件。\n"
@@ -297,35 +264,14 @@ class ImageProcessingUtils:
         image_bytes: bytes,
         options: Optional[Dict[str, Any]] = None,
     ) -> str:
-        """AI提取花型
-        
-        注意：当pattern_type为"fine"（烫画/胸前花）时，返回的字符串是逗号分隔的多个URL
-        """
+        """牛仔提花。综合和通用由 AIClient 分派，不能从此处调用其他线路。"""
         options = options or {}
-        pattern_type = self._normalize_pattern_type(options.get("pattern_type"))
-        prompt = self._build_pattern_prompt(pattern_type)
-        if pattern_type == "general_2" and has_route(options, GENERAL2_ROUTE):
-            return await generate_routed_image(self, [image_bytes], prompt, options, GENERAL2_ROUTE)
-        preview_model_name = options.get("preview_model")
-
-        # 提取分辨率参数
+        if options.get("pattern_type") != "denim":
+            raise ValueError("仅支持牛仔提花")
+        prompt = self._build_pattern_prompt("denim")
         aspect_ratio = options.get("aspect_ratio")
         width = options.get("width")
         height = options.get("height")
-
-        def _build_size() -> str:
-            """Return OpenAI size string when width/height valid."""
-            width_value = self._coerce_positive_int(width)
-            height_value = self._coerce_positive_int(height)
-
-            if width_value and height_value:
-                return f"{width_value}x{height_value}"
-
-            size_option = options.get("size")
-            if isinstance(size_option, str) and "x" in size_option:
-                return size_option
-
-            return "1024x1024"
 
         def _build_denim_size() -> Optional[str]:
             """Return the size hint for denim, or None for the model default."""
@@ -358,83 +304,30 @@ class ImageProcessingUtils:
 
             return None
 
-        def _with_gpt_image_2_size_hint(
-            base_prompt: str, size: Optional[str]
-        ) -> str:
-            # The "-all" models do not accept the old size field; carry it as prompt intent.
-            if not size:
-                return base_prompt
-            return f"生成图片尺寸/构图参考：{size}。{base_prompt}"
+        size = _build_denim_size()
+        if size:
+            prompt = f"生成图片尺寸/构图参考：{size}。{prompt}"
+        count = (
+            self._coerce_positive_int(options.get("num_images"))
+            or self._coerce_positive_int(options.get("n"))
+            or DENIM_DEFAULT_IMAGE_COUNT
+        )
 
-        async def _generate_gpt_image_2_urls(
-            count: int,
-            size: Optional[str],
-            model: str = GPT_IMAGE_2_ALL_MODEL,
-        ) -> List[str]:
-            prompt_with_size = _with_gpt_image_2_size_hint(prompt, size)
-
-            async def _call_once() -> List[str]:
-                result = await self.apyi_openai_client.generate_image(
-                    prompt_with_size,
-                    n=1,
-                    size=None,
-                    response_format="b64_json",
-                    model=model,
-                    image_bytes=image_bytes,
-                )
-                image_urls = self.apyi_openai_client._extract_image_urls(result)
-                if image_urls:
-                    return image_urls
-                return [self.apyi_openai_client._extract_image_url(result)]
-
-            batches = await asyncio.gather(
-                *(_call_once() for _ in range(max(1, count)))
-            )
-            return [url for batch in batches for url in batch if url]
-
-        # 烫画/胸前花类型使用 Apyi gpt-image-2-all，生成2张图片
-        if pattern_type == "fine":
-            size = _build_size()
-            image_urls = await _generate_gpt_image_2_urls(2, size)
-            return ",".join(image_urls)
-        elif pattern_type == "denim":
-            num_images = self._coerce_positive_int(options.get("num_images"))
-            if num_images is None:
-                num_images = self._coerce_positive_int(options.get("n"))
-            if num_images is None:
-                num_images = DENIM_DEFAULT_IMAGE_COUNT
-
-            size = _build_denim_size()
-            image_urls = await _generate_gpt_image_2_urls(
-                num_images,
-                size,
+        async def generate_one() -> List[str]:
+            result = await self.apyi_openai_client.generate_image(
+                prompt,
+                n=1,
+                size=None,
+                response_format="b64_json",
                 model=DENIM_GPT_IMAGE_MODEL,
+                image_bytes=image_bytes,
             )
-            return ",".join(image_urls)
-        else:
-            # general_2/positioning 模式使用可配置的 Gemini preview 模型
-            if pattern_type in ["general_2", "positioning"]:
-                # positioning 使用 2K，其余使用 4K
-                resolution = "2K" if pattern_type == "positioning" else "4K"
-                result = await self.apyi_gemini_client.generate_image_preview(
-                    image_bytes,
-                    prompt,
-                    "image/png",
-                    aspect_ratio=aspect_ratio,
-                    resolution=resolution,
-                    model_name=preview_model_name,
-                )
-            else:
-                # 其他模式（含 combined_detail）使用 gemini-2.5-flash-image
-                result = await self.apyi_gemini_client.process_image(
-                    image_bytes,
-                    prompt,
-                    "image/png",
-                    aspect_ratio=aspect_ratio,
-                    width=width,
-                    height=height
-                )
-            return self.apyi_gemini_client._extract_image_url(result)
+            return self.apyi_openai_client._extract_image_urls(result) or [
+                self.apyi_openai_client._extract_image_url(result)
+            ]
+
+        batches = await asyncio.gather(*(generate_one() for _ in range(count)))
+        return ",".join(url for batch in batches for url in batch if url)
 
     async def denoise_image(
         self,

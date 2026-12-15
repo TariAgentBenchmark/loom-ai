@@ -140,7 +140,7 @@ SUPPORTED_AI_MODEL_ROUTES: Dict[str, Dict[str, Any]] = {
     },
     EXTRACT_PATTERN_COMBINED_T2_ROUTE_KEY: {
         "label": "AI提取花型 / 综合T2 / Gemini分支",
-        "description": "控制综合T2中原 Haoee 2K 分支的服务商与模型；固定的 Tuzi 4K 分支不受影响，只影响新建任务。",
+        "description": "控制综合T2的 Gemini 分支；固定的 Tuzi 4K 分支不受影响，只影响新建任务。",
         "default_provider": "haoee",
         "providers": {
             "apyi": {

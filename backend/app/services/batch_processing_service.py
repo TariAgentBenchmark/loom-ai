@@ -47,7 +47,7 @@ class BatchProcessingService:
         pattern_type = options.get("pattern_type")
         return (
             task.type == TaskType.EXTRACT_PATTERN.value
-            and pattern_type in {"combined_t2", "composite_t2"}
+            and pattern_type in {"combined_t2", "t2"}
         )
 
     def _resolve_batch_concurrency(self, tasks: List[Task]) -> int:

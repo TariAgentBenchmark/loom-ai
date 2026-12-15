@@ -67,7 +67,6 @@ APIYI_API_KEY=your-apiyi-api-key-here
 GQCH_API_KEY=your-gqch-api-key-here
 HAOEE_MAAS_API_KEY=your-haoee-maas-api-key-here
 RUNNINGHUB_API_KEY=your-runninghub-api-key
-RUNNINGHUB_WORKFLOW_ID_POSITIONING=your-runninghub-workflow-id
 
 # 可选配置
 DATABASE_URL=sqlite:///./data/loom_ai.db  # 默认使用SQLite，如需Postgres改为 postgresql+psycopg://user:pass@host:5432/dbname

@@ -41,6 +41,7 @@ from app.services.ai_model_route_service import (
     AIModelRouteService,
 )
 from app.services.file_service import FileService
+from app.services.pattern_options import normalize_pattern_type
 from app.services.tuzi_banana_options import (
     TUZI_BANANA_MODES,
     TUZI_UPSCALE_ENGINE,
@@ -50,22 +51,6 @@ from app.services.tuzi_banana_options import (
 )
 
 logger = logging.getLogger(__name__)
-
-# Frontend surfaces combined/general/denim; aliases keep legacy pattern_type values compatible.
-_PATTERN_TYPE_ALIASES = {
-    "general": "general_1",
-    "general1": "general_1",
-    "general_1": "general_1",
-    "general_model": "general_1",
-    "general2": "general_2",
-    "general_2": "general_2",
-    "combined": "combined",
-    "composite": "combined",
-    "combined_t2": "combined_t2",
-    "compositet2": "combined_t2",
-    "composite_t2": "combined_t2",
-    "t2": "combined_t2",
-}
 
 # 通用四图允许部分结果；等待时长由 RunningHub 轮询预算管理，不再外层 180 秒截断。
 _GENERAL_1_FOUR_IMAGE_MIN_SUCCESS_COUNT = 1
@@ -450,15 +435,6 @@ class AIClient:
             return ",".join(refs)
         return await self.image_utils.prompt_edit_image(image_bytes, options)
 
-    def _normalize_pattern_type(self, raw_value: Optional[str]) -> str:
-        normalized = (raw_value or "general").strip().lower().replace("-", "_")
-        alias = _PATTERN_TYPE_ALIASES.get(normalized)
-        if alias:
-            return alias
-        if normalized.startswith("general") and normalized[-1].isdigit():
-            return f"general_{normalized[-1]}"
-        return normalized or "general_1"
-
     def _gemini_preview_client_for_provider(self, provider: str):
         if provider == "apyi":
             return self.apyi_gemini_client
@@ -611,10 +587,7 @@ class AIClient:
                     )
                     url = gemini_client._extract_image_url(result)
                     return url.strip() if isinstance(url, str) and url.strip() else None
-                result = await self.image_utils.extract_pattern(image_bytes, merged_options)
-                if not result:
-                    return None
-                return result.split(",")[0].strip()
+                raise ValueError(f"Unknown combined branch: {pt}")
             except SeedreamPendingError:
                 raise
             except Exception as exc:
@@ -1271,139 +1244,27 @@ class AIClient:
 
         return ",".join(ordered_results[:max_general1_results])
 
-    async def _enhance_pattern_urls(
-        self,
-        urls: List[str],
-        pattern_type: str,
-        options: Dict[str, Any],
-    ) -> List[str]:
-        async def _enhance_url(url: str) -> List[str]:
-            try:
-                meitu_options = {
-                    "engine": "meitu_v2",
-                    "sr_num": 4,
-                    "task": options.get("task", "/v1/Ultra_High_Definition_V2/478332"),
-                    "task_type": options.get("task_type", "formula"),
-                    "sync_timeout": options.get("sync_timeout", 120),
-                    "rsp_media_type": options.get("rsp_media_type", "url"),
-                }
-                enhanced = await self.upscale_image(
-                    url,
-                    scale_factor=4,
-                    options=meitu_options,
-                )
-                return [item.strip() for item in enhanced.split(",") if item.strip()]
-            except Exception as exc:
-                logger.warning(
-                    "Pattern enhancement failed for %s with pattern_type=%s: %s. Falling back to raw result.",
-                    url,
-                    pattern_type,
-                    str(exc),
-                )
-                return [url]
-
-        logger.debug(
-            "Extract pattern (%s) received %s raw URLs for enhancement",
-            pattern_type,
-            len(urls),
-        )
-
-        enhancement_tasks = [
-            asyncio.create_task(_enhance_url(url))
-            for url in urls
-        ]
-        enhanced_urls: List[str] = []
-        for task in enhancement_tasks:
-            enhanced_urls.extend(await task)
-        logger.info(
-            "Enhanced %s URLs for pattern_type=%s (input=%s)",
-            len(enhanced_urls),
-            pattern_type,
-            len(urls),
-        )
-        return enhanced_urls
-
-    async def _extract_pattern_with_image_utils(
-        self,
-        image_bytes: bytes,
-        pattern_type: str,
-        options: Dict[str, Any],
-    ) -> str:
-        raw_result = await self.image_utils.extract_pattern(image_bytes, options)
-        if not raw_result:
-            raise Exception("AI提取花型失败：未获得结果")
-
-        if pattern_type == "fine":
-            return raw_result
-
-        result_urls = self._split_urls(raw_result)
-        if not result_urls:
-            raise Exception("AI提取花型失败：结果URL无效")
-
-        if pattern_type == "general_2":
-            logger.info(
-                "Pattern type %s returns base result without secondary enhancement. urls=%s",
-                pattern_type,
-                len(result_urls),
-            )
-            return result_urls[0]
-
-        if pattern_type == "denim":
-            logger.info(
-                "Pattern type %s returns base result without secondary enhancement. urls=%s",
-                pattern_type,
-                len(result_urls),
-            )
-            return ",".join(result_urls)
-
-        enhanced_urls = await self._enhance_pattern_urls(
-            result_urls,
-            pattern_type,
-            options,
-        )
-        final_result_pool = enhanced_urls or result_urls
-        if not final_result_pool:
-            raise Exception("AI提取花型失败：通用模式未获得结果")
-        return ",".join(final_result_pool)
-
     async def extract_pattern(
         self,
         image_bytes: bytes,
         options: Optional[Dict[str, Any]] = None,
     ) -> str:
-        """AI提取花型，并按需进行高清增强"""
+        """Dispatch only current extraction modes; never substitute a paid model."""
         options = dict(options or {})
-        raw_pattern_type = options.get("pattern_type")
-        pattern_type = self._normalize_pattern_type(raw_pattern_type)
+        pattern_type = normalize_pattern_type(options.get("pattern_type"))
         options["pattern_type"] = pattern_type
-
-        if raw_pattern_type and raw_pattern_type != pattern_type:
-            logger.debug(
-                "Normalized extract_pattern type %s -> %s",
-                raw_pattern_type,
-                pattern_type,
-            )
-
         if pattern_type == "combined":
             return await self._extract_pattern_combined(image_bytes, options)
-
         if pattern_type == "combined_t2":
             return await self._extract_pattern_combined_t2(image_bytes, options)
-
-        if pattern_type == "positioning":
-            return await self.runninghub_client.run_positioning_workflow(
-                image_bytes,
-                options,
-            )
-
         if pattern_type == "general_1":
             return await self._extract_pattern_general_1(image_bytes, options)
 
-        return await self._extract_pattern_with_image_utils(
-            image_bytes,
-            pattern_type,
-            options,
-        )
+        raw = await self.image_utils.extract_pattern(image_bytes, options)
+        urls = self._split_urls(raw or "")
+        if not urls:
+            raise Exception("AI提取花型失败：未获得结果")
+        return ",".join(urls)
 
     async def denoise_image(
         self,

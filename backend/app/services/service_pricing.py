@@ -1,9 +1,9 @@
 """Service pricing helpers for variant-aware costs."""
 
 from dataclasses import dataclass
-import re
 from typing import Any, Dict, Optional
 
+from app.services.pattern_options import normalize_pattern_type
 from app.services.tuzi_banana_options import TUZI_UPSCALE_ENGINE
 
 PATTERN_VARIANTS = {
@@ -34,38 +34,6 @@ DERIVED_PRICE_SOURCES = {
     ("prompt_edit", "tuzi_banana_8k"): PriceDefault("tuzi_banana_4k", 2, "对应 4K 积分的 2 倍"),
     ("upscale", TUZI_UPSCALE_ENGINE): PriceDefault("runninghub_4k_ultra", 2, "对应 4K 积分的 2 倍"),
 }
-
-
-def _normalize_pattern_type(raw_value: Optional[str]) -> Optional[str]:
-    """Normalize pattern type to supported pricing variants."""
-    normalized = (raw_value or "").strip().lower().replace("-", "_")
-
-    if re.match(r"general_?1_\d+img", normalized):
-        return "general_1"
-
-    if re.match(r"combined_t2_\d+img", normalized):
-        return "combined_t2"
-
-    if normalized in {
-        "general",
-        "general1",
-        "general_1",
-        "general2",
-        "general_2",
-        "general_model",
-    }:
-        return "general_1"
-
-    if normalized in {"combined", "composite"}:
-        return "combined"
-
-    if normalized in {"combined_t2", "composite_t2", "t2"}:
-        return "combined_t2"
-
-    if normalized == "denim":
-        return "denim"
-
-    return None
 
 
 def _normalize_upscale_engine(raw_value: Optional[str]) -> Optional[str]:
@@ -119,22 +87,6 @@ def _normalize_num_images(raw_value: Optional[Any]) -> Optional[int]:
     return value if value in {1, 2, 4} else None
 
 
-def _extract_variant_image_count(
-    raw_value: Optional[str],
-    variant_prefix: str,
-) -> Optional[int]:
-    if not raw_value:
-        return None
-    normalized = str(raw_value).strip().lower().replace("-", "_")
-    match = re.match(rf"{re.escape(variant_prefix)}_(\d)img", normalized)
-    if match:
-        try:
-            return int(match.group(1))
-        except ValueError:
-            return None
-    return None
-
-
 @dataclass(frozen=True)
 class PricingTarget:
     service_key: str
@@ -153,28 +105,17 @@ def resolve_pricing_target(
     variant_key = legacy_variant
 
     if base_key == "extract_pattern":
-        raw_pattern = opts.get("pattern_type", legacy_variant)
-        num_images = _normalize_num_images(
-            opts.get("num_images") or opts.get("numImages")
-        )
-        pattern_type = _normalize_pattern_type(raw_pattern) or "general_1"
-        if pattern_type == "general_1":
-            count_from_pattern = _extract_variant_image_count(raw_pattern, "general_1")
-            if count_from_pattern is not None:
-                num_images = count_from_pattern
-            count = num_images or 4
-            variant_key = f"general_1_{count}img"
-        elif pattern_type == "combined_t2":
-            count_from_pattern = _extract_variant_image_count(
-                raw_pattern,
-                "combined_t2",
-            )
-            if count_from_pattern is not None:
-                num_images = count_from_pattern
-            count = num_images or 4
-            variant_key = f"combined_t2_{count}img"
-        else:
-            variant_key = pattern_type
+        # Explicit price keys already include the selected number of outputs.
+        counted_key = legacy_variant in PATTERN_VARIANTS and legacy_variant.endswith("img")
+        if legacy_variant and not counted_key:
+            variant_key = normalize_pattern_type(legacy_variant)
+        if "pattern_type" in opts or not counted_key:
+            mode = normalize_pattern_type(opts.get("pattern_type", variant_key))
+            if mode in {"general_1", "combined_t2"}:
+                count = _normalize_num_images(opts.get("num_images") or opts.get("numImages"))
+                variant_key = f"{mode}_{count or 4}img"
+            else:
+                variant_key = mode
 
     if base_key == "upscale":
         raw_engine = opts.get("engine") or opts.get("upscale_engine") or legacy_variant

@@ -35,6 +35,7 @@ from app.services.credit_math import to_decimal, to_float
 from app.services.credit_service import CreditService
 from app.services.file_service import FileService
 from app.services.membership_service import MembershipService
+from app.services.pattern_options import normalize_pattern_type
 from app.services.service_pricing import resolve_pricing_key
 from app.services.task_log_service import TaskLogService
 from app.services.tuzi_banana_options import TUZI_BANANA_MODEL, tuzi_banana_resolution
@@ -121,13 +122,13 @@ class ProcessingService:
             normalized_options.get("num_images")
         )
 
-        if pattern_type in {"combined_t2", "composite_t2"}:
+        if pattern_type in {"combined_t2", "t2"}:
             return requested_count if requested_count in {1, 2, 4} else 4
-        if pattern_type in {"combined", "composite"}:
+        if pattern_type == "combined":
             return 4
         if requested_count is not None:
             return requested_count
-        if pattern_type in {"general", "general1", "general_1"}:
+        if pattern_type in {"general", "general_1"}:
             return 4
         if pattern_type == "denim":
             return 2
@@ -166,7 +167,7 @@ class ProcessingService:
             original_credits_used = to_decimal(task.credits_used or 0)
             applied_discount = (
                 to_decimal("0.3")
-                if pattern_type in {"combined_t2", "composite_t2"}
+                if pattern_type in {"combined_t2", "t2"}
                 else to_decimal("0.5")
             )
             task.credits_used = max(
@@ -200,7 +201,7 @@ class ProcessingService:
             .replace("-", "_")
         )
         return (
-            pattern_type in {"combined", "composite", "combined_t2", "composite_t2"}
+            pattern_type in {"combined", "combined_t2", "t2"}
             and total_result_count > 1
         )
 
@@ -251,9 +252,9 @@ class ProcessingService:
         }:
             provider = "runninghub"
         elif task_type == TaskType.EXTRACT_PATTERN.value:
-            if pattern_type in {"general_1", "positioning"}:
+            if pattern_type in {"general", "general_1"}:
                 provider = "runninghub"
-            elif pattern_type in {"fine", "denim"}:
+            elif pattern_type == "denim":
                 provider = "apyi_openai"
             elif pattern_type == "combined":
                 try:
@@ -278,7 +279,7 @@ class ProcessingService:
                         "runninghub+gemini+tuzi_gpt_image_2_vip+"
                         "seedream"
                     )
-            elif pattern_type in {"combined_t2", "composite_t2"}:
+            elif pattern_type in {"combined_t2", "t2"}:
                 try:
                     route = AIModelRouteService.resolve_snapshot_from_options(
                         options,
@@ -328,8 +329,6 @@ class ProcessingService:
             downstream["engine"] = engine
         if task_type == TaskType.EXTRACT_PATTERN.value and pattern_type == "denim":
             downstream["model"] = DENIM_GPT_IMAGE_MODEL
-        elif task_type == TaskType.EXTRACT_PATTERN.value and pattern_type == "fine":
-            downstream["model"] = "gpt-image-2-all"
         if task_type == TaskType.DENOISE.value:
             downstream["model"] = "gemini-3-pro-image-preview-4k"
             downstream["resolution"] = "4K"
@@ -657,6 +656,11 @@ class ProcessingService:
     ) -> Task:
         """创建处理任务"""
 
+        options = dict(options or {})
+        if task_type == TaskType.EXTRACT_PATTERN.value:
+            # Reject retired modes before saving the original image.
+            normalize_pattern_type(options.get("pattern_type"))
+
         image_bytes, original_filename, image_info, upload_metadata = (
             self.file_service.prepare_upload_image(image_bytes, original_filename)
         )
@@ -669,7 +673,6 @@ class ProcessingService:
             purpose="general",
         )
 
-        options = dict(options or {})
         if upload_metadata.get("compressed"):
             options["upload_compression"] = upload_metadata
         # 将原图格式信息写入任务选项，便于下游选择输出格式
@@ -1012,14 +1015,14 @@ class ProcessingService:
                 .strip().lower().replace("-", "_")
             )
             if task.type == TaskType.EXTRACT_PATTERN.value and pattern_type in {
-                "general", "general1", "general_1", "general_model",
+                "general", "general_1",
             }:
                 recovery_token = runninghub_recovery.set(
                     self._runninghub_recovery_for_task(db, task, processing_token)
                 )
 
             if (
-                task.type == TaskType.EXTRACT_PATTERN.value and pattern_type in {"combined", "composite"}
+                task.type == TaskType.EXTRACT_PATTERN.value and pattern_type == "combined"
             ) or (
                 task.type == TaskType.PROMPT_EDIT.value and task_options.get("model") == "seedream_pro"
             ):
@@ -1140,7 +1143,7 @@ class ProcessingService:
                 # 计算处理时间
                 processing_time = int((datetime.utcnow() - start_time).total_seconds())
 
-                # 检查是否是多张图片（烫画/胸前花类型）
+                # 拆分多图结果
                 if "," in result_url:
                     result_urls = [
                         url.strip() for url in result_url.split(",") if url.strip()

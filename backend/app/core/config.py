@@ -144,9 +144,6 @@ class Settings(BaseSettings):
     # RunningHub API配置
     runninghub_api_base_url: str = "https://www.runninghub.cn"
     runninghub_api_key: str = ""
-    runninghub_workflow_id_positioning: str = "1986836989553094657"
-    runninghub_positioning_node_id: str = "78"
-    runninghub_positioning_field_name: str = "image"
     runninghub_workflow_id_vr2: str = "2011795668771282946"
     runninghub_vr2_node_id: str = "53"
     runninghub_vr2_field_name: str = "image"

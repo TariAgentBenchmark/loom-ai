@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 
+from app.services.pattern_options import normalize_pattern_type
 from app.services.tuzi_banana_options import TUZI_BANANA_MODEL, tuzi_banana_resolution
 
 PROMPT_EDIT_2K_ROUTE = "prompt_edit.model1.2k"
@@ -12,7 +13,6 @@ DENOISE_ROUTE = "denoise.4k"
 FLAT_TO_3D_ROUTE = "flat_to_3d.2k"
 YARN_ROUTE = "embroidery.yarn.2k"
 SEAMLESS_ROUTE = "seamless.image"
-GENERAL2_ROUTE = "extract_pattern.general_2"
 VECTOR_ROUTE = "vectorize.provider"
 UPSCALE_ROUTE = "upscale.standard"
 
@@ -74,12 +74,6 @@ def extend_route_catalog(catalog):
         (DENOISE_ROUTE, "布纹去噪 / 4K", "4K", "gemini-3-pro-image-preview-4k"),
         (FLAT_TO_3D_ROUTE, "平面转3D / 2K", "2K", "gemini-3.1-flash-image-preview-2k"),
         (YARN_ROUTE, "刺绣 / 毛线效果 / 2K", "2K", "gemini-3.1-flash-image-preview-2k"),
-        (
-            GENERAL2_ROUTE,
-            "提取花型 / 旧通用Gemini分支 / 4K",
-            "4K",
-            "gemini-3-pro-image-preview-4k",
-        ),
     ]:
         catalog[key] = gemini(label, resolution, model)
     catalog[PROMPT_EDIT_PRO_ROUTE] = gemini(
@@ -89,7 +83,7 @@ def extend_route_catalog(catalog):
         seedream=True,
     )
     catalog[COMBINED_DETAIL_ROUTE] = gemini(
-        "综合模型 / 原普通香蕉（现Seedream）分支",
+        "综合模型 / 细节分支（默认 Seedream）",
         "2K",
         "gemini-3.1-flash-image-preview-2k",
         seedream=True,
@@ -99,7 +93,7 @@ def extend_route_catalog(catalog):
     )
 
     # Add only after cloning the shared Gemini template: other 4K tools
-    # (denoise, legacy general_2, etc.) must not inherit this option.
+    # such as denoise must not inherit this option.
     for key in (
         "extract_pattern.combined.general_2",
         "extract_pattern.combined_t2.gemini",
@@ -163,25 +157,11 @@ def extend_route_catalog(catalog):
             "专用RunningHub四图工作流，无兼容备用线路。",
         ),
         (
-            "extract_pattern.positioning",
-            "提取花型 / 定位",
-            "runninghub",
-            "runninghub",
-            "专用RunningHub定位工作流，无兼容备用线路。",
-        ),
-        (
             "extract_pattern.denim",
             "提取花型 / 牛仔",
             "apyi",
             "apyi_openai",
             "GPT Image 2.5专用双图流程，无已接入的同能力备用线路。",
-        ),
-        (
-            "extract_pattern.fine",
-            "提取花型 / 烫画",
-            "apyi",
-            "apyi_openai",
-            "GPT专用双图流程，无已接入的同能力备用线路。",
         ),
         (
             "extract_pattern.gpt",
@@ -271,18 +251,11 @@ def task_route_keys(task_type, options):
             else PROMPT_EDIT_2K_ROUTE
         ]
     if task_type == "extract_pattern":
-        kind = (
-            str(options.get("pattern_type") or "general_1")
-            .strip()
-            .lower()
-            .replace("-", "_")
-        )
-        if kind in {"combined", "composite"}:
+        kind = normalize_pattern_type(options.get("pattern_type"))
+        if kind == "combined":
             return ["extract_pattern.combined.general_2", COMBINED_DETAIL_ROUTE]
-        if kind in {"combined_t2", "composite_t2", "compositet2", "t2"}:
+        if kind == "combined_t2":
             return ["extract_pattern.combined_t2.gemini"]
-        if kind in {"general_2", "general2"}:
-            return [GENERAL2_ROUTE]
         return []
     if task_type == "embroidery":
         return (

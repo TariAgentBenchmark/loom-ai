@@ -14,6 +14,7 @@ from app.services.batch_processing_service import BatchProcessingService
 from app.services.auth_service import AuthService
 from app.api.dependencies import get_current_user
 from app.schemas.common import SuccessResponse
+from app.utils.exceptions import UserFacingException
 from app.utils.task_errors import mask_task_error_message
 from app.utils.streaming_downloads import build_download_response
 from app.services.tuzi_banana_options import resolve_prompt_edit_options
@@ -156,6 +157,8 @@ async def create_batch_task(
         
     except HTTPException:
         raise
+    except UserFacingException as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Failed to create batch task: {str(e)}", exc_info=True)
         error_msg = str(e)
