@@ -61,6 +61,33 @@ it("selects Banana 3 4K only after an explicit model change", async () => {
   expect(await screen.findByText(/已保存，只影响新建任务/)).toBeInTheDocument();
 });
 
+it("switches the RH slot independently of the existing combined Gemini slot", async () => {
+  const gemini = { ...route, routeKey: "extract_pattern.combined.general_2", label: "综合模型 / Gemini" };
+  const rh = {
+    ...fixed, routeKey: "extract_pattern.runninghub", label: "综合模型 / RunningHub 分支", readOnly: false,
+    providers: [...fixed.providers, { ...route.providers[1], models: ["T香蕉3-4K"], defaultModel: "T香蕉3-4K" }],
+  };
+  (adminGetAIModelRoutes as jest.Mock).mockResolvedValueOnce({ data: { routes: [gemini, rh] } });
+  (adminUpdateAIModelRoutes as jest.Mock).mockResolvedValueOnce({
+    data: { routes: [gemini, { ...rh, provider: "krapi", model: "T香蕉3-4K" }] },
+  });
+  render(<AdminAIModelRouteSettings />);
+  const provider = await screen.findByLabelText("综合模型 / RunningHub 分支 供应商");
+  expect(provider).toHaveValue("runninghub");
+  fireEvent.change(provider, { target: { value: "krapi" } });
+  expect(screen.getByLabelText("综合模型 / RunningHub 分支 模型")).toHaveValue("T香蕉3-4K");
+  expect(screen.getByLabelText("综合模型 / Gemini 供应商")).toHaveValue("apyi");
+  expect(adminUpdateAIModelRoutes).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
+  await screen.findByText(/已保存，只影响新建任务/);
+  expect(adminUpdateAIModelRoutes).toHaveBeenCalledWith({ routes: [
+    { routeKey: gemini.routeKey, provider: "apyi", model: "apyi-4k" },
+    { routeKey: rh.routeKey, provider: "krapi", model: "T香蕉3-4K" },
+  ] }, "admin-token");
+  fireEvent.change(provider, { target: { value: "runninghub" } });
+  expect(screen.getByLabelText("综合模型 / RunningHub 分支 模型")).toHaveValue("current");
+});
+
 it("shows an explicit error instead of claiming save succeeded", async () => {
   (adminUpdateAIModelRoutes as jest.Mock).mockRejectedValue(new Error("所选线路未配置凭据"));
   render(<AdminAIModelRouteSettings />);

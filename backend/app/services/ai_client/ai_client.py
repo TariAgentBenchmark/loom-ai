@@ -5,7 +5,15 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import settings
-from app.services.ai_route_catalog import PROMPT_EDIT_PRO_ROUTE, COMBINED_DETAIL_ROUTE, FLAT_TO_3D_ROUTE, YARN_ROUTE, VECTOR_ROUTE, UPSCALE_ROUTE
+from app.services.ai_route_catalog import (
+    COMBINED_DETAIL_ROUTE,
+    COMBINED_RH_ROUTE,
+    FLAT_TO_3D_ROUTE,
+    PROMPT_EDIT_PRO_ROUTE,
+    UPSCALE_ROUTE,
+    VECTOR_ROUTE,
+    YARN_ROUTE,
+)
 from app.services.ai_client.gemini_routes import has_route, generate_routed_image
 from app.services.ai_client.base_client import BaseAIClient
 from app.services.ai_client.gemini_client import GeminiClient
@@ -550,11 +558,17 @@ class AIClient:
     ) -> str:
         branch_errors: List[Dict[str, Any]] = []
 
+        # Keep the original slot for persisted results, even when both slots use Kr.
+        rh_slot = "runninghub_combined_4"
+        rh_route = AIModelRouteService.resolve_runtime_from_options(options, COMBINED_RH_ROUTE)
+        rh_uses_kr = rh_route["provider"] == "krapi"
+
         async def _run_variant(pt: str) -> Optional[str]:
+            if pt == rh_slot and not rh_uses_kr:
+                return await _run_runninghub(settings.runninghub_workflow_id_extract_combined_4)
             try:
-                merged_options = dict(options or {})
-                merged_options["pattern_type"] = pt
                 if pt == "combined_detail":
+                    merged_options = {**options, "pattern_type": pt}
                     if has_route(merged_options, COMBINED_DETAIL_ROUTE) and AIModelRouteService.resolve_runtime_from_options(merged_options, COMBINED_DETAIL_ROUTE)["provider"] != "seedream":
                         return await generate_routed_image(self, [image_bytes], SEEDREAM_PATTERN_PROMPT, merged_options, COMBINED_DETAIL_ROUTE)
                     refs = await self.seedream_client.generate(
@@ -563,17 +577,20 @@ class AIClient:
                         slot="combined_detail",
                     )
                     return refs[0] if refs else None
-                if pt == "general_2":
-                    prompt = self.image_utils._build_pattern_prompt(pt)
-                    route = AIModelRouteService.resolve_runtime_from_options(
-                        merged_options,
-                        EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY,
+                if pt in {"general_2", rh_slot}:
+                    prompt = self.image_utils._build_pattern_prompt("general_2")
+                    route = (
+                        rh_route if pt == rh_slot
+                        else AIModelRouteService.resolve_runtime_from_options(
+                            options, EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY,
+                        )
                     )
                     provider = route["provider"]
                     gemini_client = self._gemini_preview_client_for_provider(provider)
 
                     logger.info(
-                        "Combined general_2 route provider=%s model=%s",
+                        "Combined %s route provider=%s model=%s",
+                        pt,
                         provider,
                         route["model"],
                     )
@@ -581,7 +598,7 @@ class AIClient:
                         image_bytes,
                         prompt,
                         "image/png",
-                        aspect_ratio=merged_options.get("aspect_ratio"),
+                        aspect_ratio=options.get("aspect_ratio"),
                         resolution=route["resolution"],
                         model_name=route["api_model"],
                     )
@@ -668,10 +685,7 @@ class AIClient:
                     branch_errors=branch_errors,
                 ),
             ),
-            (
-                "runninghub_combined_4",
-                lambda: _run_runninghub(settings.runninghub_workflow_id_extract_combined_4),
-            ),
+            (rh_slot, lambda: _run_variant(rh_slot)),
             (
                 "combined_detail",
                 lambda: _run_variant("combined_detail"),
@@ -685,9 +699,13 @@ class AIClient:
             url = cached.get("result")
             if cached.get("finished") and not url:
                 return None
-            unqueryable = label in {"general_2", "tuzi_gpt_image_2_vip"} or (
-                label == "combined_detail" and has_route(options, COMBINED_DETAIL_ROUTE)
-                and AIModelRouteService.resolve_runtime_from_options(options, COMBINED_DETAIL_ROUTE)["provider"] != "seedream"
+            unqueryable = (
+                label in {"general_2", "tuzi_gpt_image_2_vip"}
+                or (label == rh_slot and rh_uses_kr)
+                or (
+                    label == "combined_detail" and has_route(options, COMBINED_DETAIL_ROUTE)
+                    and AIModelRouteService.resolve_runtime_from_options(options, COMBINED_DETAIL_ROUTE)["provider"] != "seedream"
+                )
             )
             if cached.get("started") and not url and unqueryable:
                 # A worker may have exited after a paid call but before saving

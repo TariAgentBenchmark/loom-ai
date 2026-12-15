@@ -14,6 +14,7 @@ from app.services.ai_model_route_service import (
     AIModelRouteService,
 )
 from app.services.ai_route_catalog import (
+    COMBINED_RH_ROUTE,
     DENOISE_ROUTE,
     FLAT_TO_3D_ROUTE,
     PROMPT_EDIT_2K_ROUTE,
@@ -378,8 +379,15 @@ async def test_native_seamless_default_retains_original_gemini25_call():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "task_type,task_options,key,model",
+    [
+        ("prompt_edit", {"model": "pro_4k", "instruction": "keep shape"}, PROMPT_EDIT_4K_ROUTE, "T香蕉pro"),
+        ("extract_pattern", {"pattern_type": "combined"}, COMBINED_RH_ROUTE, "T香蕉3-4K"),
+    ],
+)
 async def test_batch_children_and_reference_keep_creation_time_route(
-    db_session, configured, monkeypatch
+    db_session, configured, monkeypatch, task_type, task_options, key, model
 ):
     from decimal import Decimal
     from unittest.mock import patch
@@ -392,7 +400,7 @@ async def test_batch_children_and_reference_keep_creation_time_route(
     routes = AIModelRouteService()
     routes.update_routes(
         db_session,
-        [{"routeKey": PROMPT_EDIT_4K_ROUTE, "provider": "krapi", "model": "T香蕉pro"}],
+        [{"routeKey": key, "provider": "krapi", "model": model}],
     )
     user = User(
         user_id="batch-route-test",
@@ -428,20 +436,14 @@ async def test_batch_children_and_reference_keep_creation_time_route(
         batch = await service.create_batch_task(
             db_session,
             user,
-            "prompt_edit",
+            task_type,
             [(b"one", "one.png"), (b"two", "two.png")],
-            options={"model": "pro_4k", "instruction": "keep shape"},
-            base_image=(b"reference", "reference.png"),
+            options=task_options,
+            base_image=(b"reference", "reference.png") if task_type == "prompt_edit" else None,
         )
     routes.update_routes(
         db_session,
-        [
-            {
-                "routeKey": PROMPT_EDIT_4K_ROUTE,
-                "provider": "apyi",
-                "model": "gemini-3-pro-image-preview-4k",
-            }
-        ],
+        [{"routeKey": key, **routes._default_selection(key)}],
     )
     children = db_session.query(Task).filter(Task.batch_id == batch.id).all()
     assert len(children) == 2
@@ -452,13 +454,14 @@ async def test_batch_children_and_reference_keep_creation_time_route(
             == batch.options[AI_MODEL_ROUTES_OPTION_KEY]
         )
         assert (
-            child.options[AI_MODEL_ROUTES_OPTION_KEY][PROMPT_EDIT_4K_ROUTE]["provider"]
-            == "krapi"
+            child.options[AI_MODEL_ROUTES_OPTION_KEY][key]
+            == {"provider": "krapi", "model": model}
         )
-        assert child.options["secondary_image_url"] == "/files/shared.png"
+        if task_type == "prompt_edit":
+            assert child.options["secondary_image_url"] == "/files/shared.png"
         assert (
             service.processing_service.with_ai_model_route_snapshot(
-                db_session, "prompt_edit", child.options, overwrite=False
+                db_session, task_type, child.options, overwrite=False
             )
             == child.options
         )
@@ -466,26 +469,24 @@ async def test_batch_children_and_reference_keep_creation_time_route(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "mode,key",
+    "task_type,task_options,key",
     [
-        ("new", PROMPT_EDIT_2K_ROUTE),
-        ("pro_4k", PROMPT_EDIT_4K_ROUTE),
-        ("seedream_pro", PROMPT_EDIT_PRO_ROUTE),
+        ("prompt_edit", {"model": "new"}, PROMPT_EDIT_2K_ROUTE),
+        ("prompt_edit", {"model": "pro_4k"}, PROMPT_EDIT_4K_ROUTE),
+        ("prompt_edit", {"model": "seedream_pro"}, PROMPT_EDIT_PRO_ROUTE),
+        ("extract_pattern", {"pattern_type": "combined"}, COMBINED_RH_ROUTE),
     ],
 )
 async def test_manual_routing_does_not_change_service_credit_cost(
-    db_session, mode, key
+    db_session, task_type, task_options, key
 ):
     from app.services.membership_service import MembershipService
     from app.services.service_pricing import resolve_pricing_key
 
     service = MembershipService()
     await service.initialize_packages(db_session)
-    before = {"model": mode}
-    after = options(key, model=mode)
-    assert await service.calculate_service_cost(
-        db_session, "prompt_edit", options=before
-    ) == await service.calculate_service_cost(db_session, "prompt_edit", options=after)
-    assert resolve_pricing_key("prompt_edit", before) == resolve_pricing_key(
-        "prompt_edit", after
-    )
+    after = options(key, **task_options)
+    original = await service.calculate_service_cost(db_session, task_type, options=task_options)
+    assert original is not None
+    assert original == await service.calculate_service_cost(db_session, task_type, options=after)
+    assert resolve_pricing_key(task_type, task_options) == resolve_pricing_key(task_type, after)

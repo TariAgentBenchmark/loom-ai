@@ -30,7 +30,7 @@ from app.services.ai_model_route_service import (
     EXTRACT_PATTERN_COMBINED_T2_ROUTE_KEY,
     AIModelRouteService,
 )
-from app.services.ai_route_catalog import COMBINED_DETAIL_ROUTE
+from app.services.ai_route_catalog import COMBINED_DETAIL_ROUTE, COMBINED_RH_ROUTE
 from app.services.credit_math import to_decimal, to_float
 from app.services.credit_service import CreditService
 from app.services.file_service import FileService
@@ -262,16 +262,15 @@ class ProcessingService:
                         options,
                         EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY,
                     )
-                    route_provider = route["provider"]
-                    route_client = (
-                        "krapi_gemini"
-                        if route_provider == "krapi"
-                        else f"{route_provider}_gemini"
-                    )
+                    route_client = f"{route['provider']}_gemini"
+                    rh_provider = AIModelRouteService.resolve_snapshot_from_options(
+                        options, COMBINED_RH_ROUTE
+                    )["provider"]
+                    rh_client = "krapi_gemini" if rh_provider == "krapi" else "runninghub"
                     detail_provider = AIModelRouteService.resolve_snapshot_from_options(options, COMBINED_DETAIL_ROUTE)["provider"]
                     detail_client = "seedream" if detail_provider == "seedream" else f"{detail_provider}_gemini"
                     provider = (
-                        f"runninghub+{route_client}+"
+                        f"{rh_client}+{route_client}+"
                         f"tuzi_gpt_image_2_vip+{detail_client}"
                     )
                 except Exception:

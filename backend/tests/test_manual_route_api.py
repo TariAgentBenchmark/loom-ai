@@ -4,7 +4,7 @@ from app.core.database import get_db
 from app.main import app
 from app.models.user import User, UserStatus
 from app.services.ai_model_route_service import AIModelRouteService
-from app.services.ai_route_catalog import PROMPT_EDIT_4K_ROUTE
+from app.services.ai_route_catalog import COMBINED_RH_ROUTE, PROMPT_EDIT_4K_ROUTE
 from app.services.auth_service import AuthService
 
 
@@ -62,6 +62,11 @@ async def test_manual_route_api_is_admin_only_and_preserves_capability_metadata(
                 next(r for r in routes if r["routeKey"] == "expand_image")["readOnly"]
                 is True
             )
+            rh = next(r for r in routes if r["routeKey"] == COMBINED_RH_ROUTE)
+            assert not rh["readOnly"] and rh["provider"] == "runninghub"
+            assert {p["provider"]: p["models"] for p in rh["providers"]} == {
+                "runninghub": ["current"], "krapi": ["T香蕉3-4K"],
+            }
             route = next(r for r in routes if r["routeKey"] == PROMPT_EDIT_4K_ROUTE)
             assert (
                 next(p for p in route["providers"] if p["provider"] == "krapi")[
@@ -79,11 +84,15 @@ async def test_manual_route_api_is_admin_only_and_preserves_capability_metadata(
                             "routeKey": PROMPT_EDIT_4K_ROUTE,
                             "provider": "krapi",
                             "model": "T香蕉pro",
-                        }
+                        },
+                        {"routeKey": COMBINED_RH_ROUTE, "provider": "krapi", "model": "T香蕉3-4K"},
                     ]
                 },
             )
             assert changed.status_code == 200
+            assert AIModelRouteService().get_effective_route(db_session, COMBINED_RH_ROUTE) == {
+                "provider": "krapi", "model": "T香蕉3-4K",
+            }
             assert (
                 AIModelRouteService().get_effective_route(
                     db_session, PROMPT_EDIT_4K_ROUTE

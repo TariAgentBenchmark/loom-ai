@@ -9,6 +9,7 @@ PROMPT_EDIT_2K_ROUTE = "prompt_edit.model1.2k"
 PROMPT_EDIT_4K_ROUTE = "prompt_edit.model1.4k"
 PROMPT_EDIT_PRO_ROUTE = "prompt_edit.pro.2k"
 COMBINED_DETAIL_ROUTE = "extract_pattern.combined.detail"
+COMBINED_RH_ROUTE = "extract_pattern.runninghub"
 DENOISE_ROUTE = "denoise.4k"
 FLAT_TO_3D_ROUTE = "flat_to_3d.2k"
 YARN_ROUTE = "embroidery.yarn.2k"
@@ -92,6 +93,7 @@ def extend_route_catalog(catalog):
         "四方连续转换", "2K", "gemini-3.1-flash-image-preview-2k", native=True
     )
 
+    banana3 = {"value": "T香蕉3-4K", "api_model": "T香蕉3", "resolution": "4K"}
     # Add only after cloning the shared Gemini template: other 4K tools
     # such as denoise must not inherit this option.
     for key in (
@@ -100,9 +102,7 @@ def extend_route_catalog(catalog):
         PROMPT_EDIT_4K_ROUTE,
     ):
         kr = catalog[key]["providers"]["krapi"]
-        kr["models"].append(
-            {"value": "T香蕉3-4K", "api_model": "T香蕉3", "resolution": "4K"}
-        )
+        kr["models"].append(banana3.copy())
         kr["description"] += " T香蕉3-4K 使用原提示词，按 4K 请求。"
 
     def option(label, client, model="current"):
@@ -113,6 +113,23 @@ def extend_route_catalog(catalog):
             "default_model": model,
         }
 
+    catalog[COMBINED_RH_ROUTE] = {
+        "label": "综合模型 / RunningHub 分支",
+        "description": (
+            "默认使用 RunningHub。切到 Kr API 后，本分支使用香蕉3 4K，"
+            "与 Gemini 分支独立出图。两路都选香蕉3时，上游分别计费，站内积分不变。"
+        ),
+        "default_provider": "runninghub",
+        "providers": {
+            "runninghub": option("RunningHub", "runninghub"),
+            "krapi": {
+                "label": "Kr API",
+                "client": "krapi_gemini",
+                "models": [banana3],
+                "default_model": banana3["value"],
+            },
+        },
+    }
     catalog[VECTOR_ROUTE] = {
         "label": "矢量化 / EPS、SVG",
         "description": "明确选择ZFY、A8或WebAPI时只调用该线路，不自动切换；原配置保留已有行为。",
@@ -169,13 +186,6 @@ def extend_route_catalog(catalog):
             "tuzi",
             "tuzi_openai",
             "仅已接入Tuzi；保留已有VIP→标准兜底，本次不新增自动切换。",
-        ),
-        (
-            "extract_pattern.runninghub",
-            "综合模型 / RunningHub分支",
-            "runninghub",
-            "runninghub",
-            "专用RunningHub工作流，无兼容备用线路。",
         ),
         (
             "seamless_loop",
@@ -253,7 +263,7 @@ def task_route_keys(task_type, options):
     if task_type == "extract_pattern":
         kind = normalize_pattern_type(options.get("pattern_type"))
         if kind == "combined":
-            return ["extract_pattern.combined.general_2", COMBINED_DETAIL_ROUTE]
+            return ["extract_pattern.combined.general_2", COMBINED_DETAIL_ROUTE, COMBINED_RH_ROUTE]
         if kind == "combined_t2":
             return ["extract_pattern.combined_t2.gemini"]
         return []

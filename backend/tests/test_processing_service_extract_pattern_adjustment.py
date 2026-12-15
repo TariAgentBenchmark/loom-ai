@@ -201,6 +201,17 @@ def test_combined_extract_pattern_describes_gpt2_and_seedream_downstream():
     }
 
 
+def test_combined_downstream_identifies_both_kr_requests():
+    selected = {"provider": "krapi", "model": "T香蕉3-4K"}
+    routes = {"extract_pattern.combined.general_2": selected, "extract_pattern.runninghub": selected}
+    downstream = ProcessingService()._describe_downstream(
+        TaskType.EXTRACT_PATTERN.value,
+        {"pattern_type": "combined", "ai_model_routes": routes},
+    )
+    assert downstream["provider"] == "krapi_gemini+krapi_gemini+tuzi_gpt_image_2_vip+seedream"
+    assert downstream["aiModelRoutes"] == routes
+
+
 def test_denoise_describes_apyi_pro_4k_downstream():
     service = ProcessingService()
 

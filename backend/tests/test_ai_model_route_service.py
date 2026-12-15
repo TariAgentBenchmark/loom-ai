@@ -8,7 +8,7 @@ from app.services.ai_model_route_service import (
     AIModelRouteConfigError,
     AIModelRouteService,
 )
-from app.services.ai_route_catalog import COMBINED_DETAIL_ROUTE
+from app.services.ai_route_catalog import COMBINED_DETAIL_ROUTE, COMBINED_RH_ROUTE
 
 
 @pytest.fixture(autouse=True)
@@ -18,6 +18,7 @@ def configured_route_providers(monkeypatch):
         "tuzi_api_key",
         "haoee_maas_api_key",
         "krapi_api_key",
+        "runninghub_api_key",
     ):
         monkeypatch.setattr(settings, field, "offline-configured")
 
@@ -86,9 +87,10 @@ def test_ai_model_route_service_defaults_to_apyi(db_session):
     assert combined_t2_krapi["models"] == ["T香蕉2", "T香蕉2-4K", "T香蕉pro", "T香蕉3-4K"]
 
 
-def test_kr_banana3_is_opt_in_and_limited_to_three_routes(db_session):
+def test_kr_banana3_is_opt_in_and_limited_to_four_routes(db_session):
     service = AIModelRouteService()
     targets = {
+        COMBINED_RH_ROUTE: ("extract_pattern", {"pattern_type": "combined"}),
         EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY: ("extract_pattern", {"pattern_type": "combined"}),
         EXTRACT_PATTERN_COMBINED_T2_ROUTE_KEY: ("extract_pattern", {"pattern_type": "combined_t2"}),
         "prompt_edit.model1.4k": ("prompt_edit", {"model": "pro_4k"}),
@@ -116,6 +118,31 @@ def test_kr_banana3_is_opt_in_and_limited_to_three_routes(db_session):
         assert service.get_effective_route(db_session, key) == before[key]
     with pytest.raises(AIModelRouteConfigError):
         service.update_routes(db_session, [{"routeKey": "denoise.4k", **selection}])
+
+
+def test_combined_rh_only_allows_kr_banana3_and_keeps_old_tasks_on_rh(db_session, monkeypatch):
+    service = AIModelRouteService()
+    key = COMBINED_RH_ROUTE
+    old = {"pattern_type": "combined", AI_MODEL_ROUTES_OPTION_KEY: {
+        EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY: {"provider": "krapi", "model": "T香蕉pro"},
+    }}
+    selection = {"routeKey": key, "provider": "krapi", "model": "T香蕉3-4K"}
+    for invalid in [{"model": "T香蕉2-4K"}, {"model": "T香蕉pro"}, {"provider": "tuzi"}]:
+        with pytest.raises(AIModelRouteConfigError):
+            service.update_routes(db_session, [{**selection, **invalid}])
+    monkeypatch.setattr(settings, "krapi_api_key", "")
+    with pytest.raises(AIModelRouteConfigError, match="凭据"):
+        service.update_routes(db_session, [selection])
+    monkeypatch.setattr(settings, "krapi_api_key", "offline-configured")
+    service.update_routes(db_session, [selection])
+    resumed = service.apply_route_snapshot(db_session, "extract_pattern", old, overwrite=False)
+    assert resumed[AI_MODEL_ROUTES_OPTION_KEY][key] == {"provider": "runninghub", "model": "current"}
+    new = service.apply_route_snapshot(db_session, "extract_pattern", old, overwrite=True)
+    assert new[AI_MODEL_ROUTES_OPTION_KEY][key]["provider"] == "krapi"
+    assert new[AI_MODEL_ROUTES_OPTION_KEY][EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY]["provider"] == "apyi"
+    for mode in ("general", "combined_t2", "denim"):
+        other = service.apply_route_snapshot(db_session, "extract_pattern", {"pattern_type": mode}, overwrite=True)
+        assert key not in other.get(AI_MODEL_ROUTES_OPTION_KEY, {})
 
 
 def test_banana_key_alone_does_not_enable_other_tuzi_routes(db_session, monkeypatch):
@@ -155,6 +182,7 @@ def test_ai_model_route_service_updates_and_snapshots_tuzi(db_session):
     )
 
     assert options[AI_MODEL_ROUTES_OPTION_KEY] == {
+        COMBINED_RH_ROUTE: {"provider": "runninghub", "model": "current"},
         COMBINED_DETAIL_ROUTE: {"provider": "seedream", "model": "seedream"},
         EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY: {
             "provider": "tuzi",
@@ -443,6 +471,7 @@ def test_ai_model_route_service_keeps_combined_routes_independent(db_session):
     )
 
     assert combined_options[AI_MODEL_ROUTES_OPTION_KEY] == {
+        COMBINED_RH_ROUTE: {"provider": "runninghub", "model": "current"},
         COMBINED_DETAIL_ROUTE: {"provider": "seedream", "model": "seedream"},
         EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY: {
             "provider": "krapi",

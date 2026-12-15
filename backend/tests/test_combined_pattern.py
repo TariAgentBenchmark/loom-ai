@@ -12,8 +12,11 @@ from app.services.ai_client.ai_client import (
     _COMBINED_T2_GEMINI_PROMPT_VARIANT_3,
     SEEDREAM_PATTERN_PROMPT,
 )
+from app.services.ai_client.seedream_recovery import SeedreamRecovery, seedream_recovery
+from app.services.ai_route_catalog import COMBINED_RH_ROUTE
 from app.services.ai_model_route_service import (
     AI_MODEL_ROUTES_OPTION_KEY,
+    EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY,
     EXTRACT_PATTERN_COMBINED_T2_ROUTE_KEY,
 )
 
@@ -564,6 +567,81 @@ async def test_extract_pattern_combined_t2_respects_num_images(
     assert result.split(",") == expected_urls
     assert [item["resolution"] for item in haoee_captured] == expected_haoee_resolutions
     assert len(tuzi_captured) == expected_tuzi_calls
+
+
+@pytest.mark.asyncio
+async def test_two_banana3_branches_submit_and_recover_independently():
+    client = _build_client()
+    selection = {"provider": "krapi", "model": "T香蕉3-4K"}
+    options = {
+        "pattern_type": "combined",
+        "aspect_ratio": "3:4",
+        AI_MODEL_ROUTES_OPTION_KEY: {
+            EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY: selection,
+            COMBINED_RH_ROUTE: selection,
+        },
+    }
+    client.runninghub_client.run_workflow_with_custom_nodes = AsyncMock()
+    client.tuzi_openai_client.edit_image = AsyncMock(return_value={})
+    client.tuzi_openai_client.extract_image_url = lambda _: "/files/gpt.png"
+    client.seedream_client.generate = AsyncMock(return_value=["/files/detail.png"])
+    generate = AsyncMock(side_effect=["/files/kr1.png", "/files/kr2.png"])
+    client.krapi_gemini_client.generate_image_preview = generate
+    client.krapi_gemini_client._extract_image_url = lambda result: result
+    checkpoints = []
+    state = SeedreamRecovery(save=lambda records: checkpoints.append(dict(records)))
+    token = seedream_recovery.set(state)
+    try:
+        first = await client.extract_pattern(b"source", options)
+        resumed = await client.extract_pattern(b"source", options)
+    finally:
+        seedream_recovery.reset(token)
+
+    assert set(first.split(",")) == set(resumed.split(",")) == {
+        "/files/kr1.png", "/files/kr2.png", "/files/gpt.png", "/files/detail.png",
+    }
+    assert generate.await_count == 2
+    for request in generate.await_args_list:
+        assert request.args == (b"source", "prompt:general_2", "image/png")
+        assert request.kwargs == {"aspect_ratio": "3:4", "resolution": "4K", "model_name": "T香蕉3"}
+    keys = ["combined:general_2", "combined:runninghub_combined_4"]
+    for key in keys:
+        assert any(snapshot.get(key) == {"started": True} for snapshot in checkpoints)
+    assert {state.records[key]["result"] for key in keys} == {"/files/kr1.png", "/files/kr2.png"}
+    client.runninghub_client.run_workflow_with_custom_nodes.assert_not_awaited()
+    client.tuzi_openai_client.edit_image.assert_awaited_once()
+    client.seedream_client.generate.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interrupted", [False, True])
+async def test_combined_rh_kr_failure_or_interruption_does_not_retry_or_switch(interrupted):
+    client = _build_client()
+    client.apyi_gemini_client.generate_image_preview = AsyncMock(return_value={})
+    client.apyi_gemini_client._extract_image_url = lambda _: "/files/original.png"
+    client.tuzi_openai_client.edit_image = AsyncMock(return_value={})
+    client.tuzi_openai_client.extract_image_url = lambda _: "/files/gpt.png"
+    client.seedream_client.generate = AsyncMock(return_value=["/files/detail.png"])
+    client.runninghub_client.run_workflow_with_custom_nodes = AsyncMock()
+    kr = AsyncMock(side_effect=RuntimeError("Kr unavailable"))
+    client.krapi_gemini_client.generate_image_preview = kr
+    options = {
+        "pattern_type": "combined",
+        AI_MODEL_ROUTES_OPTION_KEY: {COMBINED_RH_ROUTE: {"provider": "krapi", "model": "T香蕉3-4K"}},
+    }
+    state = SeedreamRecovery()
+    if interrupted:
+        state.records["combined:runninghub_combined_4"] = {"started": True}
+    token = seedream_recovery.set(state)
+    try:
+        for _ in range(2):
+            result = await client.extract_pattern(b"source", options)
+            assert set(result.split(",")) == {"/files/original.png", "/files/gpt.png", "/files/detail.png"}
+    finally:
+        seedream_recovery.reset(token)
+    assert kr.await_count == (0 if interrupted else 1)
+    client.apyi_gemini_client.generate_image_preview.assert_awaited_once()
+    client.runninghub_client.run_workflow_with_custom_nodes.assert_not_awaited()
 
 
 @pytest.mark.asyncio
