@@ -13,7 +13,7 @@ const route = {
   model: "apyi-4k", readOnly: false,
   providers: [
     { provider: "apyi", label: "Apyi", client: "apyi_gemini", models: ["apyi-4k"], defaultModel: "apyi-4k", configured: true },
-    { provider: "krapi", label: "Kr API", client: "krapi_gemini", models: ["T香蕉pro", "T香蕉2-4K"], defaultModel: "T香蕉pro", configured: true },
+    { provider: "krapi", label: "Kr API", client: "krapi_gemini", models: ["T香蕉pro", "T香蕉2-4K", "T香蕉3-4K"], defaultModel: "T香蕉pro", configured: true },
     { provider: "tuzi", label: "Tuzi", client: "tuzi_gemini", models: ["tuzi-4k"], defaultModel: "tuzi-4k", configured: false },
   ],
 };
@@ -42,6 +42,21 @@ it("only saves manually configurable routes and blocks missing credentials", asy
   fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
   await waitFor(() => expect(adminUpdateAIModelRoutes).toHaveBeenCalledWith({
     routes: [{ routeKey: route.routeKey, provider: "krapi", model: "T香蕉pro" }],
+  }, "admin-token"));
+  expect(await screen.findByText(/已保存，只影响新建任务/)).toBeInTheDocument();
+});
+
+it("selects Banana 3 4K only after an explicit model change", async () => {
+  render(<AdminAIModelRouteSettings />);
+  const provider = await screen.findByRole("combobox", { name: "用嘴改图 / 模型1 / 4K 供应商" });
+  fireEvent.change(provider, { target: { value: "krapi" } });
+  const model = screen.getByRole("combobox", { name: "用嘴改图 / 模型1 / 4K 模型" });
+  expect(model).toHaveValue("T香蕉pro");
+  fireEvent.change(model, { target: { value: "T香蕉3-4K" } });
+  expect(adminUpdateAIModelRoutes).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
+  await waitFor(() => expect(adminUpdateAIModelRoutes).toHaveBeenCalledWith({
+    routes: [{ routeKey: route.routeKey, provider: "krapi", model: "T香蕉3-4K" }],
   }, "admin-token"));
   expect(await screen.findByText(/已保存，只影响新建任务/)).toBeInTheDocument();
 });

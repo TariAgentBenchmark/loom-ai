@@ -84,9 +84,9 @@ it("highlights presets without filling the input, and manual input clears select
   expect(screen.getByRole("button", { name: "接循环" })).toHaveAttribute("aria-pressed", "false");
 });
 
-it("shares the old 2K and 4K quote keys, but requests a dedicated 8K quote", () => {
+it("keeps the 2K price key and requests independent 4K and 8K quotes", () => {
   expect(resolvePricingServiceKey("prompt_edit", { promptEditMode: "tuzi_banana_2k" })).toBe("prompt_edit");
-  expect(resolvePricingServiceKey("prompt_edit", { promptEditMode: "tuzi_banana_4k" })).toBe("prompt_edit_pro_4k");
+  expect(resolvePricingServiceKey("prompt_edit", { promptEditMode: "tuzi_banana_4k" })).toBe("prompt_edit_tuzi_banana_4k");
   expect(resolvePricingServiceKey("prompt_edit", { promptEditMode: "tuzi_banana_8k" })).toBe("prompt_edit_tuzi_banana_8k");
   expect(resolvePricingServiceKey("upscale", { upscaleEngine: "tuzi_8k" })).toBe("upscale_tuzi_8k");
 });

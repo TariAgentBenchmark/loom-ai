@@ -287,6 +287,13 @@ SERVICE_PRICE_VARIANTS = [
     },
     {
         "parent_service_key": "prompt_edit",
+        "variant_key": "tuzi_banana_4k",
+        "variant_name": "多功能模型 4K",
+        "description": "用嘴改图多功能模型 4K 的单次积分，可自定义。",
+        "price_credits": None,
+    },
+    {
+        "parent_service_key": "prompt_edit",
         "variant_key": "tuzi_banana_8k",
         "variant_name": "多功能模型 8K",
         "description": "用嘴改图 8K 的单次积分，可自定义。",

@@ -98,6 +98,19 @@ def extend_route_catalog(catalog):
         "四方连续转换", "2K", "gemini-3.1-flash-image-preview-2k", native=True
     )
 
+    # Add only after cloning the shared Gemini template: other 4K tools
+    # (denoise, legacy general_2, etc.) must not inherit this option.
+    for key in (
+        "extract_pattern.combined.general_2",
+        "extract_pattern.combined_t2.gemini",
+        PROMPT_EDIT_4K_ROUTE,
+    ):
+        kr = catalog[key]["providers"]["krapi"]
+        kr["models"].append(
+            {"value": "T香蕉3-4K", "api_model": "T香蕉3", "resolution": "4K"}
+        )
+        kr["description"] += " T香蕉3-4K 使用原提示词，按 4K 请求。"
+
     def option(label, client, model="current"):
         return {
             "label": label,
@@ -129,7 +142,7 @@ def extend_route_catalog(catalog):
     }
 
     for key, label, resolution in [
-        ("prompt_edit.tuzi_banana", "用嘴改图 / 兔子模型", "2K / 4K / 8K"),
+        ("prompt_edit.tuzi_banana", "用嘴改图 / 多功能模型", "2K / 4K / 8K"),
         ("upscale.tuzi_8k", "高清 / 8K超清", "8K"),
     ]:
         catalog[key] = {

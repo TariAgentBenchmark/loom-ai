@@ -255,8 +255,9 @@ export const resolvePricingServiceKey = (
     switch (options?.promptEditMode) {
       case "tuzi_banana_8k":
         return "prompt_edit_tuzi_banana_8k";
-      case "pro_4k":
       case "tuzi_banana_4k":
+        return "prompt_edit_tuzi_banana_4k";
+      case "pro_4k":
         return "prompt_edit_pro_4k";
       default:
         return "prompt_edit";

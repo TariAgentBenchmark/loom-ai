@@ -145,7 +145,8 @@ class TuziBananaClient:
             # No job ID on the native synchronous endpoint. Never resubmit a
             # possibly billed generation after a crash or watchdog takeover.
             raise _error("兔子模型的上次提交结果无法确认，未自动重发")
-        if not settings.tuzi_api_key.strip():
+        api_key = settings.effective_tuzi_banana_key
+        if not api_key:
             raise _error("兔子 API 未配置")
         if (
             resolution not in _MIN_PIXELS
@@ -191,7 +192,7 @@ class TuziBananaClient:
             }
             try:
                 raw, ext, width, height = await self._post(
-                    payload, resolution, transparent, checkpoint
+                    payload, resolution, transparent, checkpoint, api_key=api_key
                 )
             except (httpx.RequestError, TimeoutError):
                 raise _error("兔子模型连接失败或等待超时，未自动重发") from None
@@ -220,9 +221,9 @@ class TuziBananaClient:
         except TimeoutError:
             raise _error("兔子模型线路繁忙，尚未提交", status_code=429) from None
 
-    async def _post(self, payload, resolution, transparent, checkpoint):
+    async def _post(self, payload, resolution, transparent, checkpoint, *, api_key: str):
         url = f"{settings.tuzi_base_url.rstrip('/')}/v1beta/models/{TUZI_BANANA_MODEL}:generateContent"
-        headers = {"Authorization": f"Bearer {settings.tuzi_api_key.strip()}"}
+        headers = {"Authorization": f"Bearer {api_key}"}
         timeout = httpx.Timeout(_TIMEOUT_SECONDS, connect=15, write=30, pool=15)
         response_bytes = bytearray()
         async with asyncio.timeout(_TIMEOUT_SECONDS):

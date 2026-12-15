@@ -73,7 +73,13 @@ class Settings(BaseSettings):
     # 第三方API配置
     # Tuzi: native Nano Banana 3 and existing Tuzi routes
     tuzi_api_key: str = ""
+    tuzi_banana_api_key: str = Field(default="", repr=False)
     tuzi_base_url: str = "https://api.tu-zi.com"
+
+    @property
+    def effective_tuzi_banana_key(self) -> str:
+        """Use the shared credential only if the dedicated key is blank."""
+        return self.tuzi_banana_api_key.strip() or self.tuzi_api_key.strip()
 
     # Apyi API配置 (主要配置)
     apiyi_api_key: str = ""

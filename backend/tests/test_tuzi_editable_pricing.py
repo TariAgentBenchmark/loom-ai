@@ -30,7 +30,7 @@ def make_user(db, user_id, *, admin=False, balance=0):
 
 
 @pytest.mark.asyncio
-async def test_admin_edit_and_reset_8k_prices_without_changing_other_tiers(
+async def test_admin_edit_and_reset_banana_prices_without_changing_other_tiers(
     db_session, monkeypatch
 ):
     admin = make_user(db_session, "price-admin", admin=True)
@@ -85,6 +85,21 @@ async def test_admin_edit_and_reset_8k_prices_without_changing_other_tiers(
             assert variant["defaultPriceLabel"] == "对应 4K 积分的 2 倍"
 
         old_4k = await quote("prompt_edit_pro_4k")
+        banana_4k_url = f"{url}/prompt_edit/variants/tuzi_banana_4k"
+        banana_4k_key = "prompt_edit_tuzi_banana_4k"
+        assert await quote(banana_4k_key) == old_4k
+        old_2k = await quote("prompt_edit")
+        changed = await client.put(
+            banana_4k_url, headers=admin_headers, json={"priceCredits": "1.71"}
+        )
+        assert changed.status_code == 200, changed.text
+        custom = changed.json()["data"]["variant"]
+        assert custom["defaultPriceLabel"] == "香蕉Pro 4K 的生效积分"
+        assert custom["effectivePriceCredits"] == 1.71
+        assert await quote(banana_4k_key, 2) == Decimal("3.42")
+        assert await quote("prompt_edit_tuzi_banana_8k") == Decimal("3.42")
+        assert await quote("prompt_edit") == old_2k
+        assert await quote("upscale_tuzi_8k") == defaults["upscale_tuzi_8k"]
         for endpoint, value in [(edit_url, "2.37"), (upscale_url, "0")]:
             changed = await client.put(
                 endpoint,
@@ -101,6 +116,7 @@ async def test_admin_edit_and_reset_8k_prices_without_changing_other_tiers(
         changed_prices = await client.get("/v1/membership/public/services")
         rows = changed_prices.json()
         for key, cost in [
+            (banana_4k_key, Decimal("1.71")),
             ("prompt_edit_tuzi_banana_8k", Decimal("2.37")),
             ("upscale_tuzi_8k", Decimal(0)),
         ]:
@@ -114,8 +130,15 @@ async def test_admin_edit_and_reset_8k_prices_without_changing_other_tiers(
             json={"priceCredits": "1.88"},
         )
         assert changed_4k.status_code == 200
+        assert await quote(banana_4k_key) == Decimal("1.71")
+        free = await client.put(
+            banana_4k_url, headers=admin_headers, json={"priceCredits": "0"}
+        )
+        assert free.status_code == 200
+        assert await quote(banana_4k_key) == 0
         assert await quote("prompt_edit_tuzi_banana_8k") == Decimal("2.37")
         for endpoint, expected in [
+            (banana_4k_url, Decimal("1.88")),
             (edit_url, Decimal("3.76")),
             (upscale_url, defaults["upscale_tuzi_8k"]),
         ]:
@@ -133,7 +156,8 @@ async def test_admin_edit_and_reset_8k_prices_without_changing_other_tiers(
 
 
 @pytest.mark.asyncio
-async def test_custom_prices_are_snapshotted_on_new_tasks(db_session, monkeypatch):
+@pytest.mark.parametrize("mode", ["tuzi_banana_4k", "tuzi_banana_8k"])
+async def test_custom_prices_are_snapshotted_on_new_tasks(db_session, monkeypatch, mode):
     user = make_user(db_session, "price-task-user", balance=30)
     prices = MembershipService()
     service = ProcessingService()
@@ -154,7 +178,7 @@ async def test_custom_prices_are_snapshotted_on_new_tasks(db_session, monkeypatc
         Image.new("RGB", (64, 64)).save(buf, format="PNG")
         image = buf.getvalue()
     await prices.update_service_variant_price(
-        db_session, "prompt_edit", "tuzi_banana_8k", price_credits=Decimal("2.37")
+        db_session, "prompt_edit", mode, price_credits=Decimal("2.37")
     )
     await prices.update_service_variant_price(
         db_session, "upscale", "tuzi_8k", price_credits=Decimal("2.19")
@@ -165,7 +189,7 @@ async def test_custom_prices_are_snapshotted_on_new_tasks(db_session, monkeypatc
         "prompt_edit",
         image,
         "x.png",
-        {"model": "tuzi_banana_8k", "instruction": "edit"},
+        {"model": mode, "instruction": "edit"},
     )
     batch = await batch_service.create_batch_task(
         db_session,
@@ -186,3 +210,17 @@ async def test_custom_prices_are_snapshotted_on_new_tasks(db_session, monkeypatc
     children = db_session.query(Task).filter_by(batch_id=batch.id).all()
     assert len(children) == 2
     assert all(child.credits_used == Decimal("2.19") for child in children)
+
+    edits = await batch_service.create_batch_task(
+        db_session, user, "prompt_edit",
+        [(image, "a.png"), (image, "b.png")],
+        {"model": mode, "instruction": "edit"},
+    )
+    await prices.update_service_variant_price(
+        db_session, "prompt_edit", mode, price_credits=Decimal("1.45")
+    )
+    assert edits.total_credits_used == Decimal("4.74")
+    assert task.credits_used == Decimal("2.37")
+    children = db_session.query(Task).filter_by(batch_id=edits.id).all()
+    assert len(children) == 2
+    assert all(child.credits_used == Decimal("2.37") for child in children)

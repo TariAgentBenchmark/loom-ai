@@ -16,6 +16,7 @@ AI_MODEL_ROUTES_SETTING_KEY = "ai_model_routes"
 AI_MODEL_ROUTES_OPTION_KEY = "ai_model_routes"
 EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY = "extract_pattern.combined.general_2"
 EXTRACT_PATTERN_COMBINED_T2_ROUTE_KEY = "extract_pattern.combined_t2.gemini"
+TUZI_BANANA_ROUTES = {"prompt_edit.tuzi_banana", "upscale.tuzi_8k"}
 
 
 class AIModelRouteConfigError(ValueError):
@@ -363,6 +364,8 @@ class AIModelRouteService:
             "zfy": ("vector_zfy_api_key",), "a8": ("vector_zfy_api_key",),
             "webapi": ("vector_webapi_key",),
         }
+        if provider == "tuzi" and route_key in TUZI_BANANA_ROUTES:
+            return bool(settings.effective_tuzi_banana_key)
         if provider == "current":
             if route_key == "vectorize.provider":
                 original = str(settings.vectorizer_primary_provider or "zfy").strip().lower()
@@ -395,11 +398,15 @@ class AIModelRouteService:
                         "configured": self.provider_configured(provider_key, route_key),
                     }
                 )
+            description = definition.get("description")
+            if route_key in TUZI_BANANA_ROUTES and settings.effective_tuzi_banana_key:
+                source = "香蕉 3 专用" if settings.tuzi_banana_api_key.strip() else "通用"
+                description = f"{description} 当前使用{source}凭据，计费方式以兔子平台分组为准。"
             routes.append(
                 {
                     "routeKey": route_key,
                     "label": definition["label"],
-                    "description": definition.get("description"),
+                    "description": description,
                     "provider": selection["provider"],
                     "model": selection["model"],
                     "providers": providers,

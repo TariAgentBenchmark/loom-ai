@@ -63,7 +63,7 @@ def test_ai_model_route_service_defaults_to_apyi(db_session):
     assert apyi_provider["models"] == expected_models
     assert tuzi_provider["models"] == expected_models
     assert haoee_provider["models"] == expected_models
-    assert krapi_provider["models"] == ["T香蕉pro", "T香蕉2", "T香蕉2-4K"]
+    assert krapi_provider["models"] == ["T香蕉pro", "T香蕉2", "T香蕉2-4K", "T香蕉3-4K"]
 
     combined_t2_route = next(
         item
@@ -83,7 +83,54 @@ def test_ai_model_route_service_defaults_to_apyi(db_session):
         for option in combined_t2_route["providers"]
         if option["provider"] == "krapi"
     )
-    assert combined_t2_krapi["models"] == ["T香蕉2", "T香蕉2-4K", "T香蕉pro"]
+    assert combined_t2_krapi["models"] == ["T香蕉2", "T香蕉2-4K", "T香蕉pro", "T香蕉3-4K"]
+
+
+def test_kr_banana3_is_opt_in_and_limited_to_three_routes(db_session):
+    service = AIModelRouteService()
+    targets = {
+        EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY: ("extract_pattern", {"pattern_type": "combined"}),
+        EXTRACT_PATTERN_COMBINED_T2_ROUTE_KEY: ("extract_pattern", {"pattern_type": "combined_t2"}),
+        "prompt_edit.model1.4k": ("prompt_edit", {"model": "pro_4k"}),
+    }
+    visible = {
+        route["routeKey"]
+        for route in service.get_admin_routes(db_session)["routes"]
+        for option in route["providers"]
+        if option["provider"] == "krapi" and "T香蕉3-4K" in option["models"]
+    }
+    assert visible == set(targets)
+    selection = {"provider": "krapi", "model": "T香蕉3-4K"}
+    before = {key: service.get_effective_route(db_session, key) for key in targets}
+    assert selection not in before.values()
+    service.update_routes(db_session, [{"routeKey": key, **selection} for key in targets])
+    snapshots = {
+        key: service.apply_route_snapshot(db_session, kind, options, overwrite=True)
+        for key, (kind, options) in targets.items()
+    }
+    service.update_routes(db_session, [{"routeKey": key, **old} for key, old in before.items()])
+    for key, options in snapshots.items():
+        assert service.resolve_runtime_from_options(options, key) == {
+            **selection, "api_model": "T香蕉3", "resolution": "4K",
+        }
+        assert service.get_effective_route(db_session, key) == before[key]
+    with pytest.raises(AIModelRouteConfigError):
+        service.update_routes(db_session, [{"routeKey": "denoise.4k", **selection}])
+
+
+def test_banana_key_alone_does_not_enable_other_tuzi_routes(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "tuzi_api_key", "")
+    monkeypatch.setattr(settings, "tuzi_banana_api_key", "dedicated-test-only")
+    result = AIModelRouteService().get_admin_routes(db_session)
+    assert "dedicated-test-only" not in str(result)
+    assert "香蕉 3 专用凭据" in str(result)
+    enabled = {
+        route["routeKey"]
+        for route in result["routes"]
+        for option in route["providers"]
+        if option["provider"] == "tuzi" and option["configured"]
+    }
+    assert enabled == {"prompt_edit.tuzi_banana", "upscale.tuzi_8k"}
 
 
 def test_ai_model_route_service_updates_and_snapshots_tuzi(db_session):

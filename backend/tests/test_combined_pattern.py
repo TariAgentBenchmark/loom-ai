@@ -567,7 +567,33 @@ async def test_extract_pattern_combined_t2_respects_num_images(
 
 
 @pytest.mark.asyncio
-async def test_extract_pattern_combined_t2_uses_route_resolution(monkeypatch):
+async def test_combined_banana3_keeps_general_2_prompt():
+    client = _build_client()
+    generate = AsyncMock(return_value={"url": "https://example.com/kr3.png"})
+    client.krapi_gemini_client.generate_image_preview = generate
+    client.krapi_gemini_client._extract_image_url = lambda result: result["url"]
+    client.runninghub_client.run_workflow_with_custom_nodes = AsyncMock(return_value=[])
+    client.tuzi_openai_client.edit_image = AsyncMock(return_value={})
+    client.tuzi_openai_client.extract_image_url = lambda _: None
+    result = await client._extract_pattern_combined(
+        b"source",
+        {
+            "aspect_ratio": "1:1",
+            AI_MODEL_ROUTES_OPTION_KEY: {
+                "extract_pattern.combined.general_2": {"provider": "krapi", "model": "T香蕉3-4K"}
+            },
+        },
+    )
+    assert result == "https://example.com/kr3.png"
+    generate.assert_awaited_once_with(
+        b"source", "prompt:general_2", "image/png",
+        aspect_ratio="1:1", resolution="4K", model_name="T香蕉3",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["T香蕉2", "T香蕉3"])
+async def test_extract_pattern_combined_t2_uses_route_resolution(monkeypatch, model):
     client = _build_client()
     krapi_captured = []
 
@@ -602,7 +628,7 @@ async def test_extract_pattern_combined_t2_uses_route_resolution(monkeypatch):
             AI_MODEL_ROUTES_OPTION_KEY: {
                 EXTRACT_PATTERN_COMBINED_T2_ROUTE_KEY: {
                     "provider": "krapi",
-                    "model": "T香蕉2-4K",
+                    "model": f"{model}-4K",
                 }
             },
         },
@@ -617,7 +643,7 @@ async def test_extract_pattern_combined_t2_uses_route_resolution(monkeypatch):
             "kwargs": {
                 "aspect_ratio": "1:1",
                 "resolution": "4K",
-                "model_name": "T香蕉2",
+                "model_name": model,
             },
         }
     ]

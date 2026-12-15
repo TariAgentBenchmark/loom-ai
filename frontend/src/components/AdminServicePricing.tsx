@@ -190,6 +190,9 @@ const AdminServicePricing: React.FC = () => {
           })
         );
         setSuccessMessage("服务价格已更新");
+        if (editingTarget.service.variants.some((variant) => variant.defaultPriceLabel)) {
+          void fetchServices();
+        }
       } else {
         const response = await adminUpdateServiceVariantPrice(
           editingTarget.service.serviceKey,
@@ -220,8 +223,8 @@ const AdminServicePricing: React.FC = () => {
           )
         );
         setSuccessMessage("子模式价格已更新");
-        // A 4K source edit can also change the default price of its 8K sibling.
-        if (updatedVariant.variantKey === "pro_4k" || updatedVariant.variantKey === "runninghub_4k_ultra") {
+        // Refresh inherited prices, including Pro 4K → 多功能模型 4K → 8K.
+        if (["pro_4k", "tuzi_banana_4k", "runninghub_4k_ultra"].includes(updatedVariant.variantKey)) {
           void fetchServices();
         }
       }

@@ -18,13 +18,21 @@ PATTERN_VARIANTS = {
     "denim",
 }
 UPSCALE_VARIANTS = {"meitu_v2", "runninghub_vr2", "runninghub_4k_ultra", TUZI_UPSCALE_ENGINE}
-PROMPT_EDIT_VARIANTS = {"pro_4k", "tuzi_banana_8k"}
+PROMPT_EDIT_VARIANTS = {"pro_4k", "tuzi_banana_4k", "tuzi_banana_8k"}
 
-# Optional overrides use the normal ServicePriceVariant table. A null
-# 8K price means the corresponding effective 4K price times the multiplier.
+
+@dataclass(frozen=True)
+class PriceDefault:
+    source: str
+    multiplier: int
+    label: str
+
+
+# Each default follows the effective price of its source, not its raw override.
 DERIVED_PRICE_SOURCES = {
-    ("prompt_edit", "tuzi_banana_8k"): ("pro_4k", 2),
-    ("upscale", TUZI_UPSCALE_ENGINE): ("runninghub_4k_ultra", 2),
+    ("prompt_edit", "tuzi_banana_4k"): PriceDefault("pro_4k", 1, "香蕉Pro 4K 的生效积分"),
+    ("prompt_edit", "tuzi_banana_8k"): PriceDefault("tuzi_banana_4k", 2, "对应 4K 积分的 2 倍"),
+    ("upscale", TUZI_UPSCALE_ENGINE): PriceDefault("runninghub_4k_ultra", 2, "对应 4K 积分的 2 倍"),
 }
 
 
@@ -75,11 +83,9 @@ def _normalize_prompt_edit_model(raw_value: Optional[Any]) -> Optional[str]:
     if raw_value is None:
         return None
     normalized = str(raw_value).strip().lower().replace("-", "_")
-    if normalized == "tuzi_banana_8k":
+    if normalized in PROMPT_EDIT_VARIANTS:
         return normalized
     if normalized in {
-        "tuzi_banana_4k",
-        "pro_4k",
         "pro4k",
         "banana_pro_4k",
         "nano_banana_pro_4k",

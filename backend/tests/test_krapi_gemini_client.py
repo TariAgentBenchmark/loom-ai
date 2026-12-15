@@ -67,6 +67,30 @@ async def test_generate_image_preview_uses_newapi_gemini_payload(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_banana3_4k_sends_two_inputs_and_size_separately(monkeypatch):
+    client = KrapiGeminiClient()
+    client.api_key = "test-key"
+    calls = []
+
+    async def capture(method, endpoint, data):
+        calls.append((method, endpoint, data))
+        return {"ok": True}
+
+    monkeypatch.setattr(client, "_make_request", capture)
+    await client.generate_image_preview_multi(
+        [_build_png_bytes(), _build_png_bytes()], "keep original prompt",
+        model_name="T香蕉3", resolution="4K",
+    )
+    (method, endpoint, body), = calls
+    assert method == "POST"
+    assert endpoint == "/v1beta/models/T%E9%A6%99%E8%95%893:generateContent"
+    assert body["generationConfig"]["imageConfig"] == {"imageSize": "4K"}
+    prompt, primary, reference = body["contents"][0]["parts"]
+    assert prompt == {"text": "keep original prompt"}
+    assert all(part["inlineData"]["data"] for part in [primary, reference])
+
+
+@pytest.mark.asyncio
 async def test_generate_image_from_text_accepts_model_override(monkeypatch):
     client = KrapiGeminiClient()
     client.api_key = "test-key"

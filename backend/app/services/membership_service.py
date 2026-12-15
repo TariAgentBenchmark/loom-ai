@@ -86,9 +86,9 @@ class MembershipService:
             else None,
         }
 
-    @staticmethod
+    @classmethod
     def _effective_variant_price(
-        parent_key: str, variant_key: str, base_price: Decimal, variants: PriceVariantMap,
+        cls, parent_key: str, variant_key: str, base_price: Decimal, variants: PriceVariantMap,
     ) -> Decimal:
         variant = variants.get((parent_key, variant_key))
         if variant and variant.active and variant.price_credits is not None:
@@ -97,21 +97,17 @@ class MembershipService:
         rule = DERIVED_PRICE_SOURCES.get((parent_key, variant_key))
         if not rule:
             return to_decimal(base_price)
-        source_key, multiplier = rule
-        source = variants.get((parent_key, source_key))
-        source_price = (
-            source.price_credits
-            if source and source.active and source.price_credits is not None
-            else base_price
+        source_price = cls._effective_variant_price(
+            parent_key, rule.source, base_price, variants,
         )
-        return multiply(source_price, multiplier)
+        return multiply(source_price, rule.multiplier)
 
     @staticmethod
     def _get_price_variants(db: Session, parent_key: str, variant_key: str) -> PriceVariantMap:
         keys = {variant_key}
-        rule = DERIVED_PRICE_SOURCES.get((parent_key, variant_key))
-        if rule:
-            keys.add(rule[0])
+        while rule := DERIVED_PRICE_SOURCES.get((parent_key, variant_key)):
+            variant_key = rule.source
+            keys.add(variant_key)
         variants = (
             db.query(ServicePriceVariant)
             .filter(
@@ -137,7 +133,7 @@ class MembershipService:
             **data,
             "price_credits": data["variant_price_credits"],
             "effective_price_credits": data["price_credits"],
-            "default_price_label": f"对应 4K 积分的 {rule[1]} 倍" if rule else None,
+            "default_price_label": rule.label if rule else None,
         }
 
     def _ensure_service_prices_seeded(

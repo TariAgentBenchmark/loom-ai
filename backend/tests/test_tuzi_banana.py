@@ -80,12 +80,14 @@ def test_wrong_size_or_opaque_output_is_not_delivered():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [False, True])
+@pytest.mark.parametrize("dedicated_key", ["  ", " banana-only-key "])
 async def test_native_http_uses_selected_size_two_images_and_never_retries(
-    monkeypatch, failure
+    monkeypatch, failure, dedicated_key
 ):
     raw = png((2048, 2048), alpha=True)
     source = png((32, 32))
     monkeypatch.setattr(settings, "tuzi_base_url", "https://tuzi.test/")
+    monkeypatch.setattr(settings, "tuzi_banana_api_key", dedicated_key)
     monkeypatch.setattr(settings, "tuzi_api_key", "fake-test-key")
     checkpoints = []
     posts = []
@@ -95,7 +97,8 @@ async def test_native_http_uses_selected_size_two_images_and_never_retries(
         assert checkpoints == [{"status": "submitting"}]
         assert request.url.path == "/v1beta/models/gemini-nano-banana-3:generateContent"
         assert request.method == "POST"
-        assert request.headers["authorization"] == "Bearer fake-test-key"
+        expected_key = "banana-only-key" if dedicated_key.strip() else "fake-test-key"
+        assert request.headers["authorization"] == f"Bearer {expected_key}"
         body = json.loads(request.content)
         assert body["generationConfig"]["imageConfig"] == {
             "imageSize": "2K",
@@ -228,8 +231,7 @@ async def test_same_tier_prices_and_dynamic_double_4k(db_session):
         await service.calculate_service_cost(db_session, "upscale_tuzi_8k")
         == existing_4k * 2
     )
-    # Simulate admin pricing edits. 8K is derived, not another independently
-    # configured fee, and public quotes and the actual task price must agree.
+    # Without explicit overrides both derived tiers follow the source price.
     for parent, key, price in [
         ("prompt_edit", "pro_4k", "2.35"),
         ("upscale", "runninghub_4k_ultra", "3.15"),

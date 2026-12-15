@@ -148,16 +148,17 @@ def test_4k_routes_reject_2k_models_and_seedream(db_session, configured, key):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "mode,key",
+    "mode,key,route_model",
     [
-        ("new", PROMPT_EDIT_2K_ROUTE),
-        ("original", PROMPT_EDIT_2K_ROUTE),
-        ("pro_4k", PROMPT_EDIT_4K_ROUTE),
+        ("new", PROMPT_EDIT_2K_ROUTE, "T香蕉2"),
+        ("original", PROMPT_EDIT_2K_ROUTE, "T香蕉2"),
+        ("pro_4k", PROMPT_EDIT_4K_ROUTE, "T香蕉2-4K"),
+        ("pro_4k", PROMPT_EDIT_4K_ROUTE, "T香蕉3-4K"),
     ],
 )
 @pytest.mark.parametrize("reference", [False, True])
 async def test_prompt_edit_dispatches_selected_provider_with_reference(
-    mode, key, reference
+    mode, key, route_model, reference
 ):
     utils = ImageProcessingUtils.__new__(ImageProcessingUtils)
     selected = SimpleNamespace(
@@ -174,7 +175,7 @@ async def test_prompt_edit_dispatches_selected_provider_with_reference(
     )
     opts = options(
         key,
-        route_model="T香蕉2-4K" if mode == "pro_4k" else "T香蕉2",
+        route_model=route_model,
         model_choice=mode,
         instruction="only change background",
     )
@@ -189,6 +190,10 @@ async def test_prompt_edit_dispatches_selected_provider_with_reference(
     )
     assert call.await_count == 1
     assert call.await_args.kwargs["resolution"] == ("4K" if mode == "pro_4k" else "2K")
+    assert call.await_args.kwargs["model_name"] == route_model.removesuffix("-4K")
+    assert "用户指令：only change background" in call.await_args.args[1]
+    if mode == "pro_4k":
+        assert "使用香蕉Pro 4K模型" in call.await_args.args[1]
     if reference:
         assert call.await_args.args[0] == [b"primary", b"reference"]
     utils.apyi_gemini_client.generate_image_preview_multi.assert_not_awaited()

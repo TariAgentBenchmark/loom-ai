@@ -21,6 +21,31 @@ const derivedPrice: AdminServiceVariant = {
   active: true,
 };
 
+it('edits the dedicated 4K price and refreshes the inherited 8K price', async () => {
+  const four = {
+    ...derivedPrice, id: 18, variantKey: 'tuzi_banana_4k', variantName: '多功能模型 4K',
+    effectivePriceCredits: 1.5, defaultPriceLabel: '香蕉Pro 4K 的生效积分',
+  };
+  const edited = { ...four, priceCredits: 1.71, effectivePriceCredits: 1.71, inheritsPrice: false };
+  const services = (variants: AdminServiceVariant[]) => ({ data: { services: [{
+    serviceKey: 'prompt_edit', serviceName: 'AI用嘴改图', priceCredits: 1.2, active: true, variants,
+  }] } });
+  (adminGetServicePrices as jest.Mock)
+    .mockResolvedValueOnce(services([four, derivedPrice]))
+    .mockResolvedValueOnce(services([edited, { ...derivedPrice, effectivePriceCredits: 3.42 }]));
+  (adminUpdateServiceVariantPrice as jest.Mock).mockResolvedValueOnce({ data: { variant: edited } });
+  render(<AdminServicePricing />);
+  const row = await screen.findByRole('row', { name: /多功能模型 4K/ });
+  fireEvent.click(within(row).getByRole('button', { name: '编辑' }));
+  const input = screen.getByRole('spinbutton', { name: '积分价格' });
+  expect(input).toHaveValue(null);
+  fireEvent.change(input, { target: { value: '1.71' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  expect(await screen.findByText('3.42 积分')).toBeInTheDocument();
+  expect(adminUpdateServiceVariantPrice).toHaveBeenCalledWith('prompt_edit', 'tuzi_banana_4k',
+    expect.objectContaining({ priceCredits: 1.71, inheritPrice: false }), 'admin-token');
+});
+
 it('shows the derived default, then saves and clears an independent price', async () => {
   (adminGetServicePrices as jest.Mock).mockResolvedValue({ data: { services: [{
     serviceId: 'prompt_edit', serviceKey: 'prompt_edit', serviceName: 'AI用嘴改图',
