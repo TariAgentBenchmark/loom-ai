@@ -138,7 +138,7 @@ async def test_single_and_batch_routes_forward_modes_and_references(monkeypatch)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("initial", ["submitting", "completed", "fresh"])
+@pytest.mark.parametrize("initial", ["submitting", "completed", "fresh", "kr_pending", "kr_submitting"])
 async def test_native_task_restart_refunds_unknown_and_delivers_cached_output(
     db_session, monkeypatch, initial
 ):
@@ -162,6 +162,13 @@ async def test_native_task_restart_refunds_unknown_and_delivers_cached_output(
         tracked[TUZI_BANANA_STATE_KEY] = (
             saved if initial == "completed" else {"status": "submitting"}
         )
+    options = {"model": "tuzi_banana_8k", "instruction": "改颜色"}
+    if initial.startswith("kr_"):
+        options["ai_model_routes"] = {
+            "prompt_edit.tuzi_banana_8k": {"provider": "krapi", "model": "T香蕉3-8K"}
+        }
+        if initial == "kr_pending":
+            tracked.pop(TUZI_BANANA_STATE_KEY)
     task = Task(
         task_id="tuzi-qa-task",
         user_id=user.id,
@@ -170,7 +177,7 @@ async def test_native_task_restart_refunds_unknown_and_delivers_cached_output(
         original_image_url="/files/originals/example.png",
         original_filename="example.png",
         original_file_size=1,
-        options={"model": "tuzi_banana_8k", "instruction": "改颜色"},
+        options=options,
         credits_used=Decimal("2.50"),
         extra_metadata=tracked,
     )
@@ -208,6 +215,32 @@ async def test_native_task_restart_refunds_unknown_and_delivers_cached_output(
         monkeypatch.setattr(
             "app.services.processing_service.ai_client.prompt_edit_image", simulate_done
         )
+    if initial == "kr_pending":
+        from app.core.config import settings
+        from app.services.ai_client.krapi_banana_8k import KrBananaPendingError
+
+        monkeypatch.setattr(settings, "task_watchdog_enabled", True)
+        polling = {"status": "polling", "provider": "krapi", "taskId": "task_123"}
+
+        async def simulate_kr(*args, state, checkpoint, **kwargs):
+            if not state:
+                checkpoint({"status": "submitting", "provider": "krapi"})
+                checkpoint(polling)
+                raise KrBananaPendingError("pending", api_name="krapi_banana_8k")
+            assert state == polling
+            checkpoint(saved)
+            return saved["resultRef"]
+
+        monkeypatch.setattr(
+            "app.services.processing_service.ai_client.krapi_banana_8k_client.generate", simulate_kr
+        )
+        await service._process_task_async(task.task_id)
+        db_session.refresh(task)
+        assert task.status == "processing"
+        assert task.extra_metadata[TUZI_BANANA_STATE_KEY] == polling
+        assert db_session.query(CreditTransaction).filter_by(related_task_id=task.task_id).count() == 0
+        task.status = "queued"
+        db_session.commit()
     await service._process_task_async(task.task_id)
     db_session.refresh(task)
     db_session.refresh(user)
@@ -216,7 +249,7 @@ async def test_native_task_restart_refunds_unknown_and_delivers_cached_output(
         .filter_by(related_task_id=task.task_id)
         .one()
     )
-    if initial == "submitting":
+    if initial in {"submitting", "kr_submitting"}:
         assert task.status == "failed"
         assert task.credits_used == 0
         assert ledger.source == "processing_refund" and ledger.amount == Decimal("2.50")

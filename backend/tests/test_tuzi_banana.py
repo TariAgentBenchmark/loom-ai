@@ -13,7 +13,7 @@ from app.services.ai_client import tuzi_banana_client as module
 from app.services.ai_client.ai_client import AIClient
 from app.services.ai_client.exceptions import AIClientException
 from app.services.ai_client.tuzi_banana_client import TuziBananaClient, _decode_result
-from app.services.ai_route_catalog import task_route_keys
+from app.services.ai_route_catalog import PROMPT_EDIT_8K_ROUTE, UPSCALE_8K_ROUTE, task_route_keys
 from app.services.membership_service import MembershipService
 from app.services.service_pricing import resolve_pricing_key
 from app.services.tuzi_banana_options import TRANSPARENT_PRESET, TUZI_UPSCALE_PROMPT
@@ -201,7 +201,7 @@ async def test_selected_model_uses_edited_text_and_upscale_does_not_use_legacy_r
             "instruction": "改成蓝色",
             "secondary_image_bytes": b"ref",
         }
-        assert task_route_keys("prompt_edit", opt) == []
+        assert task_route_keys("prompt_edit", opt) == ([PROMPT_EDIT_8K_ROUTE] if requested == "8K" else [])
         await client.prompt_edit_image(b"photo", opt)
         assert call.await_args.args == ([b"photo", b"ref"], "改成蓝色", requested)
         assert not call.await_args.kwargs["transparent"]
@@ -214,7 +214,7 @@ async def test_selected_model_uses_edited_text_and_upscale_does_not_use_legacy_r
         "engine": "tuzi_8k",
         "ai_model_routes": {"upscale.standard": {"provider": "meitu_v2"}},
     }
-    assert task_route_keys("upscale", options) == []
+    assert task_route_keys("upscale", options) == [UPSCALE_8K_ROUTE]
     await client.upscale_image("original.png", options=options)
     assert call.await_args.args == ([b"photo"], TUZI_UPSCALE_PROMPT, "8K")
 

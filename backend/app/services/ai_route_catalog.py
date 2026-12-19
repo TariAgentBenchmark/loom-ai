@@ -8,6 +8,9 @@ from app.services.tuzi_banana_options import TUZI_BANANA_MODEL, tuzi_banana_reso
 PROMPT_EDIT_2K_ROUTE = "prompt_edit.model1.2k"
 PROMPT_EDIT_4K_ROUTE = "prompt_edit.model1.4k"
 PROMPT_EDIT_PRO_ROUTE = "prompt_edit.pro.2k"
+PROMPT_EDIT_8K_ROUTE = "prompt_edit.tuzi_banana_8k"
+UPSCALE_8K_ROUTE = "upscale.tuzi_8k"
+KR_BANANA_8K = {"value": "T香蕉3-8K", "api_model": "T香蕉3", "resolution": "8K"}
 COMBINED_DETAIL_ROUTE = "extract_pattern.combined.detail"
 COMBINED_RH_ROUTE = "extract_pattern.runninghub"
 DENOISE_ROUTE = "denoise.4k"
@@ -152,16 +155,32 @@ def extend_route_catalog(catalog):
         },
     }
 
-    for key, label, resolution in [
-        ("prompt_edit.tuzi_banana", "用嘴改图 / 多功能模型", "2K / 4K / 8K"),
-        ("upscale.tuzi_8k", "高清 / 8K超清", "8K"),
+    catalog["prompt_edit.tuzi_banana"] = {
+        "label": "用嘴改图 / 多功能模型 / 2K、4K",
+        "description": "多功能模型 2K、4K 固定使用兔子，8K 线路单独配置。",
+        "read_only": True,
+        "default_provider": "tuzi",
+        "providers": {"tuzi": option("兔子 / Tuzi", "tuzi_banana", TUZI_BANANA_MODEL)},
+    }
+    for key, label in [
+        (PROMPT_EDIT_8K_ROUTE, "用嘴改图 / 多功能模型 / 8K"),
+        (UPSCALE_8K_ROUTE, "高清 / 8K超清"),
     ]:
+        tuzi = option("兔子 / Tuzi", "tuzi_banana", TUZI_BANANA_MODEL)
+        tuzi["models"][0]["resolution"] = "8K"
         catalog[key] = {
             "label": label,
-            "description": f"专用 Tuzi Nano Banana 3（{resolution}），暂无兼容备用线路。",
-            "read_only": True,
+            "description": "默认兔子，可独立切换 Kr 香蕉3 8K。只影响新任务，不自动换线或降档。",
             "default_provider": "tuzi",
-            "providers": {"tuzi": option("Tuzi", "tuzi_banana", TUZI_BANANA_MODEL)},
+            "providers": {
+                "tuzi": tuzi,
+                "krapi": {
+                    "label": "Kr API",
+                    "client": "krapi_banana_8k",
+                    "models": [KR_BANANA_8K.copy()],
+                    "default_model": KR_BANANA_8K["value"],
+                },
+            },
         }
 
     # These have no interchangeable, already-integrated second provider.
@@ -241,8 +260,11 @@ def extend_route_catalog(catalog):
 
 def task_route_keys(task_type, options):
     """Only dispatch routes actually consumed by this task, never user-supplied keys."""
-    if tuzi_banana_resolution(task_type, options):
-        return []  # Native Tuzi is fixed by the public mode, not a legacy route.
+    resolution = tuzi_banana_resolution(task_type, options)
+    if resolution == "8K":
+        return [PROMPT_EDIT_8K_ROUTE if task_type == "prompt_edit" else UPSCALE_8K_ROUTE]
+    if resolution:
+        return []  # Native 2K/4K remain fixed on Tuzi.
     if task_type == "prompt_edit":
         mode = str(options.get("model") or "new").strip().lower().replace("-", "_")
         if mode == "seedream_pro":

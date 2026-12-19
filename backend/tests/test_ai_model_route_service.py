@@ -157,7 +157,7 @@ def test_banana_key_alone_does_not_enable_other_tuzi_routes(db_session, monkeypa
         for option in route["providers"]
         if option["provider"] == "tuzi" and option["configured"]
     }
-    assert enabled == {"prompt_edit.tuzi_banana", "upscale.tuzi_8k"}
+    assert enabled == {"prompt_edit.tuzi_banana", "prompt_edit.tuzi_banana_8k", "upscale.tuzi_8k"}
 
 
 def test_ai_model_route_service_updates_and_snapshots_tuzi(db_session):

@@ -47,6 +47,7 @@ class Settings(BaseSettings):
             "gqch": 6,
             "haoee_maas": 4,
             "krapi_gemini": 4,
+            "krapi_banana_8k": 1,
             "meitu": 5,
             "vectorizer": 2,
             "zfy_vectorizer": 10,
@@ -62,7 +63,7 @@ class Settings(BaseSettings):
     @classmethod
     def include_provider_limits(cls, value: Dict[str, int]) -> Dict[str, int]:
         # Supply defaults for providers added after older environment overrides.
-        return {"seedream": 2, "tuzi_banana": 1, **value}
+        return {"seedream": 2, "tuzi_banana": 1, "krapi_banana_8k": 1, **value}
 
     seedream_base_url: str = "https://a6.zifeiyuai.top:2345"
     seedream_api_key: str = ""

@@ -15,6 +15,7 @@ from app.models.user import User
 from app.services.ai_client import ai_client
 from app.services.ai_client.image_utils import DENIM_GPT_IMAGE_MODEL
 from app.services.ai_client.tuzi_banana_client import TUZI_BANANA_STATE_KEY
+from app.services.ai_client.krapi_banana_8k import KrBananaPendingError
 from app.services.ai_client.seedream_recovery import (
     SEEDREAM_STATE_KEY, SeedreamPendingError, SeedreamRecovery, seedream_recovery,
 )
@@ -322,7 +323,7 @@ class ProcessingService:
 
         banana_resolution = tuzi_banana_resolution(task_type, options)
         downstream: Dict[str, Any] = {"provider": provider}
-        if banana_resolution:
+        if banana_resolution and not routed_selection:
             downstream.update(provider="tuzi_banana", model=TUZI_BANANA_MODEL, resolution=banana_resolution)
         if engine:
             downstream["engine"] = engine
@@ -848,7 +849,7 @@ class ProcessingService:
                 or (value.get("status") == "submitting" and metadata.get(TUZI_BANANA_STATE_KEY))
             ):
                 db.rollback()
-                raise asyncio.CancelledError("Tuzi task no longer owns the submission")
+                raise asyncio.CancelledError("Banana task no longer owns the submission")
             metadata[TUZI_BANANA_STATE_KEY] = value
             task.extra_metadata = metadata
             db.commit()
@@ -890,7 +891,7 @@ class ProcessingService:
                     )
                     return
 
-            # Claim native Tuzi work as one queued->processing transaction so
+            # Claim native Banana work as one queued->processing transaction so
             # a concurrently scheduled batch runner/watchdog cannot usurp it.
             is_tuzi_banana = bool(tuzi_banana_resolution(task.type, task.options or {}))
             if is_tuzi_banana:
@@ -1032,7 +1033,7 @@ class ProcessingService:
             try:
                 if is_tuzi_banana:
                     if secondary_url and not secondary_image_bytes:
-                        raise ValueError("未能读取参考图，未提交兔子模型")
+                        raise ValueError("未能读取参考图，未提交多功能模型")
                     task_options["_tuzi_banana_state"] = (task.extra_metadata or {}).get(TUZI_BANANA_STATE_KEY)
                     task_options["_tuzi_banana_checkpoint"] = self._tuzi_banana_checkpoint(db, task, processing_token)
 
@@ -1410,13 +1411,17 @@ class ProcessingService:
                 logger.info(f"Task {task_id} completed successfully")
 
             except Exception as e:
-                if isinstance(e, (RunningHubPendingError, SeedreamPendingError)) and settings.task_watchdog_enabled:
+                if isinstance(e, (RunningHubPendingError, SeedreamPendingError, KrBananaPendingError)) and settings.task_watchdog_enabled:
                     db.refresh(task)
                     if (task.extra_metadata or {}).get("processing_token") != processing_token:
                         return
                     self._log_task_event(
                         db, task,
-                        event="seedream_waiting" if isinstance(e, SeedreamPendingError) else "runninghub_waiting",
+                        event=(
+                            "krapi_8k_waiting" if isinstance(e, KrBananaPendingError)
+                            else "seedream_waiting" if isinstance(e, SeedreamPendingError)
+                            else "runninghub_waiting"
+                        ),
                         message="Submitted upstream jobs await watchdog polling recovery",
                         details=e.to_debug_payload(truncate_large_fields=True),
                     )

@@ -4,7 +4,9 @@ from app.core.database import get_db
 from app.main import app
 from app.models.user import User, UserStatus
 from app.services.ai_model_route_service import AIModelRouteService
-from app.services.ai_route_catalog import COMBINED_RH_ROUTE, PROMPT_EDIT_4K_ROUTE
+from app.services.ai_route_catalog import (
+    COMBINED_RH_ROUTE, PROMPT_EDIT_4K_ROUTE, PROMPT_EDIT_8K_ROUTE, UPSCALE_8K_ROUTE,
+)
 from app.services.auth_service import AuthService
 
 
@@ -62,6 +64,11 @@ async def test_manual_route_api_is_admin_only_and_preserves_capability_metadata(
                 next(r for r in routes if r["routeKey"] == "expand_image")["readOnly"]
                 is True
             )
+            for key in (PROMPT_EDIT_8K_ROUTE, UPSCALE_8K_ROUTE):
+                entry = next(r for r in routes if r["routeKey"] == key)
+                assert not entry["readOnly"] and entry["provider"] == "tuzi"
+                kr = next(p for p in entry["providers"] if p["provider"] == "krapi")
+                assert kr["models"] == ["T香蕉3-8K"] and kr["configured"]
             rh = next(r for r in routes if r["routeKey"] == COMBINED_RH_ROUTE)
             assert not rh["readOnly"] and rh["provider"] == "runninghub"
             assert {p["provider"]: p["models"] for p in rh["providers"]} == {
@@ -86,10 +93,13 @@ async def test_manual_route_api_is_admin_only_and_preserves_capability_metadata(
                             "model": "T香蕉pro",
                         },
                         {"routeKey": COMBINED_RH_ROUTE, "provider": "krapi", "model": "T香蕉3-4K"},
+                        {"routeKey": PROMPT_EDIT_8K_ROUTE, "provider": "krapi", "model": "T香蕉3-8K"},
                     ]
                 },
             )
             assert changed.status_code == 200
+            assert AIModelRouteService().get_effective_route(db_session, PROMPT_EDIT_8K_ROUTE)["provider"] == "krapi"
+            assert AIModelRouteService().get_effective_route(db_session, UPSCALE_8K_ROUTE)["provider"] == "tuzi"
             assert AIModelRouteService().get_effective_route(db_session, COMBINED_RH_ROUTE) == {
                 "provider": "krapi", "model": "T香蕉3-4K",
             }

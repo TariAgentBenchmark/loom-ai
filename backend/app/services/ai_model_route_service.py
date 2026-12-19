@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.models.system_setting import SystemSetting
 from app.core.config import settings
-from app.services.ai_route_catalog import extend_route_catalog, task_route_keys
+from app.services.ai_route_catalog import (
+    PROMPT_EDIT_8K_ROUTE, UPSCALE_8K_ROUTE, extend_route_catalog, task_route_keys,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +18,7 @@ AI_MODEL_ROUTES_SETTING_KEY = "ai_model_routes"
 AI_MODEL_ROUTES_OPTION_KEY = "ai_model_routes"
 EXTRACT_PATTERN_COMBINED_GENERAL2_ROUTE_KEY = "extract_pattern.combined.general_2"
 EXTRACT_PATTERN_COMBINED_T2_ROUTE_KEY = "extract_pattern.combined_t2.gemini"
-TUZI_BANANA_ROUTES = {"prompt_edit.tuzi_banana", "upscale.tuzi_8k"}
+TUZI_BANANA_ROUTES = {"prompt_edit.tuzi_banana", PROMPT_EDIT_8K_ROUTE, UPSCALE_8K_ROUTE}
 
 
 class AIModelRouteConfigError(ValueError):
@@ -401,7 +403,7 @@ class AIModelRouteService:
             description = definition.get("description")
             if route_key in TUZI_BANANA_ROUTES and settings.effective_tuzi_banana_key:
                 source = "香蕉 3 专用" if settings.tuzi_banana_api_key.strip() else "通用"
-                description = f"{description} 当前使用{source}凭据，计费方式以兔子平台分组为准。"
+                description = f"{description} 兔子线路使用{source}凭据，计费方式以兔子平台分组为准。"
             routes.append(
                 {
                     "routeKey": route_key,

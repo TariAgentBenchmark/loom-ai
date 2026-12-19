@@ -4,13 +4,12 @@ import asyncio
 import base64
 import json
 from collections.abc import Callable
-from io import BytesIO
 from typing import Any
 
 import httpx
-from PIL import Image, ImageOps
 
 from app.core.config import settings
+from app.services.ai_client.banana_images import MAX_IMAGE_BYTES, MIN_PIXELS, input_part, validate_result
 from app.services.ai_client.exceptions import AIClientException
 from app.services.api_limiter import api_limiter
 from app.services.file_service import FileService
@@ -19,13 +18,7 @@ from app.services.tuzi_banana_options import TUZI_BANANA_MODEL
 TUZI_BANANA_STATE_KEY = "tuziBananaState"
 _API = "tuzi_banana"
 _TIMEOUT_SECONDS = 350
-_MAX_IMAGE_BYTES = 96 * 1024 * 1024
-_MAX_RESPONSE_BYTES = 4 * ((_MAX_IMAGE_BYTES + 2) // 3) + 1024 * 1024
-_FORMATS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
-# Banana 3 tiers are based on pixel area (e.g. 8K 8192² or 10880×6120).
-# Leave tolerance for provider rounding, not for downshifts to the previous tier.
-_MIN_PIXELS = {"2K": 3_700_000, "4K": 15_000_000, "8K": 60_000_000}
-_MAX_PIXELS = 72_000_000
+_MAX_RESPONSE_BYTES = 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 1024 * 1024
 
 
 def _error(message, **kwargs):
@@ -71,60 +64,10 @@ def _decode_result(raw_response, resolution, transparent):
         raise _error("兔子模型返回的图片超出大小限制")
     try:
         raw = base64.b64decode(encoded, validate=True)
-        del encoded
-        if len(raw) > _MAX_IMAGE_BYTES:
-            raise _error("兔子模型返回的图片超出大小限制")
-        with Image.open(BytesIO(raw)) as im:
-            width, height = im.size
-            image_format = im.format
-            if (
-                image_format not in _FORMATS
-                or width * height > _MAX_PIXELS
-                or getattr(im, "is_animated", False)
-            ):
-                raise _error("兔子模型返回了不支持的图片格式或尺寸")
-            if width * height < _MIN_PIXELS[resolution]:
-                raise _error(
-                    f"兔子模型未返回所选 {resolution} 档的实际像素尺寸",
-                    response_body={
-                        "width": width,
-                        "height": height,
-                        "requested": resolution,
-                    },
-                )
-            if transparent:
-                if image_format != "PNG" or (
-                    "A" not in im.getbands() and "transparency" not in im.info
-                ):
-                    raise _error("兔子模型没有返回透明底 PNG")
-                alpha = (
-                    im.getchannel("A")
-                    if "A" in im.getbands()
-                    else im.convert("RGBA").getchannel("A")
-                )
-                minimum, maximum = alpha.getextrema()
-                if minimum != 0 or maximum == 0:
-                    raise _error("兔子模型没有返回包含有效透明区域的 PNG")
-            else:
-                im.load()
-        return raw, _FORMATS[image_format], width, height
-    except (OSError, ValueError, Image.DecompressionBombError):
+    except ValueError:
         raise _error("兔子模型返回的图片损坏或格式无效") from None
-
-
-def _input_part(raw_image: bytes) -> dict:
-    with Image.open(BytesIO(raw_image)) as source:
-        im = ImageOps.exif_transpose(source)
-        has_alpha = "A" in im.getbands() or "transparency" in im.info
-        fmt = "PNG" if has_alpha or source.format != "JPEG" else "JPEG"
-        with BytesIO() as buf:
-            im.convert("RGBA" if has_alpha else "RGB").save(buf, format=fmt, quality=94)
-            return {
-                "inlineData": {
-                    "mimeType": "image/png" if fmt == "PNG" else "image/jpeg",
-                    "data": base64.b64encode(buf.getbuffer()).decode("ascii"),
-                }
-            }
+    del encoded
+    return validate_result(raw, resolution, transparent, api_name=_API, label="兔子模型")
 
 
 class TuziBananaClient:
@@ -149,7 +92,7 @@ class TuziBananaClient:
         if not api_key:
             raise _error("兔子 API 未配置")
         if (
-            resolution not in _MIN_PIXELS
+            resolution not in MIN_PIXELS
             or not prompt.strip()
             or not 1 <= len(images) <= 2
         ):
@@ -176,7 +119,7 @@ class TuziBananaClient:
 
         async def run():
             parts = [{"text": prompt}] + await asyncio.to_thread(
-                lambda: [_input_part(image) for image in images]
+                lambda: [input_part(image) for image in images]
             )
             config = {"imageSize": resolution}
             if transparent:

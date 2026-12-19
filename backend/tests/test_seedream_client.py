@@ -322,7 +322,9 @@ def test_limit_override_keeps_custom_values_and_includes_new_provider():
     from app.core.config import Settings
 
     configured = Settings(_env_file=None, api_concurrency_limits={"apyi_gemini": 17})
-    assert configured.api_concurrency_limits == {"apyi_gemini": 17, "seedream": 2}
+    assert configured.api_concurrency_limits == {
+        "apyi_gemini": 17, "seedream": 2, "tuzi_banana": 1, "krapi_banana_8k": 1,
+    }
 
 
 def test_exif_orientation_is_respected_for_auto_ratio():

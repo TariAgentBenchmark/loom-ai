@@ -9,7 +9,9 @@ from app.services.ai_route_catalog import (
     COMBINED_DETAIL_ROUTE,
     COMBINED_RH_ROUTE,
     FLAT_TO_3D_ROUTE,
+    PROMPT_EDIT_8K_ROUTE,
     PROMPT_EDIT_PRO_ROUTE,
+    UPSCALE_8K_ROUTE,
     UPSCALE_ROUTE,
     VECTOR_ROUTE,
     YARN_ROUTE,
@@ -27,6 +29,7 @@ from app.services.ai_client.tuzi_openai_client import (
 )
 from app.services.ai_client.haoee_gemini_client import HaoeeGeminiClient
 from app.services.ai_client.krapi_gemini_client import KrapiGeminiClient
+from app.services.ai_client.krapi_banana_8k import KrapiBanana8KClient
 from app.services.ai_client.apyi_openai_client import ApyiOpenAIClient
 from app.services.ai_client.gpt4o_client import GPT4oClient
 from app.services.ai_client.image_utils import ImageProcessingUtils
@@ -114,6 +117,7 @@ class AIClient:
         self.apyi_gemini_client = ApyiGeminiClient()
         self.tuzi_gemini_client = TuziGeminiClient()
         self.tuzi_banana_client = TuziBananaClient()
+        self.krapi_banana_8k_client = KrapiBanana8KClient()
         self.tuzi_openai_client = TuziOpenAIClient()
         self.haoee_gemini_client = HaoeeGeminiClient()
         self.krapi_gemini_client = KrapiGeminiClient()
@@ -402,6 +406,13 @@ class AIClient:
 
         return ",".join(cleaned_urls)
 
+    def _banana_client(self, options, route_key, resolution):
+        if resolution == "8K":
+            route = AIModelRouteService.resolve_snapshot_from_options(options, route_key)
+            if route["provider"] == "krapi":
+                return self.krapi_banana_8k_client
+        return self.tuzi_banana_client
+
     async def prompt_edit_image(
         self,
         image_bytes: bytes,
@@ -413,13 +424,15 @@ class AIClient:
         if mode in TUZI_BANANA_MODES:
             prompt = str(options.get("instruction") or "").strip()
             if options.get("width") or options.get("height"):
-                raise ValueError("兔子模型不支持自定义像素宽高，请选择分辨率档位")
+                raise ValueError("多功能模型不支持自定义像素宽高，请选择分辨率档位")
             images = [image_bytes]
             secondary = options.get("secondary_image_bytes")
             if isinstance(secondary, (bytes, bytearray)):
                 images.append(bytes(secondary))
-            return await self.tuzi_banana_client.generate(
-                images, prompt, TUZI_BANANA_MODES[mode],
+            resolution = TUZI_BANANA_MODES[mode]
+            client = self._banana_client(options, PROMPT_EDIT_8K_ROUTE, resolution)
+            return await client.generate(
+                images, prompt, resolution,
                 transparent=requests_transparent_background(prompt),
                 aspect_ratio=options.get("aspect_ratio"),
                 state=options.get("_tuzi_banana_state"),
@@ -1619,9 +1632,10 @@ class AIClient:
         engine = (options.get("engine") or "meitu_v2").strip().lower()
         if engine == TUZI_UPSCALE_ENGINE:
             if custom_width or custom_height or options.get("width") or options.get("height"):
-                raise ValueError("兔子 8K 不支持自定义像素宽高")
+                raise ValueError("8K 超清不支持自定义像素宽高")
             resolved_bytes = await self._ensure_image_bytes(image_url, image_bytes)
-            return await self.tuzi_banana_client.generate(
+            client = self._banana_client(options, UPSCALE_8K_ROUTE, "8K")
+            return await client.generate(
                 [resolved_bytes], TUZI_UPSCALE_PROMPT, "8K",
                 state=options.get("_tuzi_banana_state"),
                 checkpoint=options.get("_tuzi_banana_checkpoint"),

@@ -19,7 +19,9 @@ from app.services.ai_route_catalog import (
     FLAT_TO_3D_ROUTE,
     PROMPT_EDIT_2K_ROUTE,
     PROMPT_EDIT_4K_ROUTE,
+    PROMPT_EDIT_8K_ROUTE,
     PROMPT_EDIT_PRO_ROUTE,
+    UPSCALE_8K_ROUTE,
     SEAMLESS_ROUTE,
     UPSCALE_ROUTE,
     VECTOR_ROUTE,
@@ -384,6 +386,8 @@ async def test_native_seamless_default_retains_original_gemini25_call():
     [
         ("prompt_edit", {"model": "pro_4k", "instruction": "keep shape"}, PROMPT_EDIT_4K_ROUTE, "T香蕉pro"),
         ("extract_pattern", {"pattern_type": "combined"}, COMBINED_RH_ROUTE, "T香蕉3-4K"),
+        ("prompt_edit", {"model": "tuzi_banana_8k", "instruction": "改蓝色"}, PROMPT_EDIT_8K_ROUTE, "T香蕉3-8K"),
+        ("upscale", {"engine": "tuzi_8k"}, UPSCALE_8K_ROUTE, "T香蕉3-8K"),
     ],
 )
 async def test_batch_children_and_reference_keep_creation_time_route(
@@ -475,6 +479,8 @@ async def test_batch_children_and_reference_keep_creation_time_route(
         ("prompt_edit", {"model": "pro_4k"}, PROMPT_EDIT_4K_ROUTE),
         ("prompt_edit", {"model": "seedream_pro"}, PROMPT_EDIT_PRO_ROUTE),
         ("extract_pattern", {"pattern_type": "combined"}, COMBINED_RH_ROUTE),
+        ("prompt_edit", {"model": "tuzi_banana_8k"}, PROMPT_EDIT_8K_ROUTE),
+        ("upscale", {"engine": "tuzi_8k"}, UPSCALE_8K_ROUTE),
     ],
 )
 async def test_manual_routing_does_not_change_service_credit_cost(
